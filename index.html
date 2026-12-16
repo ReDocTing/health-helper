@@ -12,7 +12,7 @@
   <link rel="icon" href="img/icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
   <link rel="preload" href="img/avatar.webp" as="image">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=1.1.0">
 </head>
 <body>
   <!-- 登录 -->
@@ -48,6 +48,11 @@
       <div class="drawer-divider"></div>
       <button class="new-chat" id="newChat">＋ 新对话</button>
       <div id="convList" class="conv-list"></div>
+      <div class="drawer-foot">
+        <button class="update-btn" id="checkUpdate">检查更新</button>
+        <span class="ver" id="verText"></span>
+      </div>
+      <div class="update-tip hidden" id="updateTip"></div>
     </aside>
 
     <header class="topbar">
@@ -194,7 +199,7 @@
     </form>
   </dialog>
 
-  <script src="auth.js"></script>
-  <script src="app.js"></script>
+  <script src="auth.js?v=1.1.0"></script>
+  <script src="app.js?v=1.1.0"></script>
 </body>
 </html>

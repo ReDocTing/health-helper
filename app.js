@@ -29,7 +29,9 @@
   };
   // 只留在本机、永远不上传的
   const DEFAULT_SECRETS = { apiKey: '', ghToken: '', ghRepo: '' };
-  const MAX_MSGS = 1500;
+  const MAX_MSGS = 3000;
+  const WEB_VERSION = '1.1.0';   // 网页版本号（由 tools/bump-version.mjs 维护）
+  const KEEP_MONTHS = 3;         // 普通话题：最后一次对话后保留 3 个月
 
   const load = (k, d) => {
     try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch { return d; }
@@ -286,6 +288,21 @@
     meta.activeConv[channel] = id;
     return id;
   }
+  // 普通话题超过 3 个月没有新对话就自动删除；期间只要聊过一次，就从那次重新算 3 个月
+  function purgeOldConvs() {
+    const cut = new Date();
+    cut.setMonth(cut.getMonth() - KEEP_MONTHS);
+    const old = convs.filter((c) => c.ch === 'daily' && (c.updated || c.ts || 0) < cut.getTime());
+    if (!old.length) return false;
+    const ids = new Set(old.map((c) => c.id));
+    msgs.forEach((m) => { if (ids.has(m.conv)) tombstone(m.id); });
+    ids.forEach((id) => tombstone(id));
+    msgs = msgs.filter((m) => !ids.has(m.conv));
+    convs = convs.filter((c) => !ids.has(c.id));
+    if (ids.has(meta.activeConv.daily)) meta.activeConv.daily = null;
+    return true;
+  }
+
   function newConversation() {
     channel = 'daily';
     meta.activeConv.daily = null;   // 第一条消息发出时才真正创建
@@ -1176,6 +1193,7 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
     remote.msgs.forEach((m) => { if (!local.has(m.id) && !deleted[m.id]) local.set(m.id, m); });
     const tsOf = (m) => m.ts || parseInt(String(m.id).slice(0, 8), 36) || 0;
     msgs = [...local.values()].sort((a, b) => tsOf(a) - tsOf(b)).slice(-MAX_MSGS);
+    purgeOldConvs();
   }
 
   const dataPayload = () => JSON.stringify({
@@ -1354,6 +1372,47 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
   }
   const switchTab = switchView;
 
+  // ---------------- 更新 ----------------
+  // 网页更新：重新加载最新网页（App 加载的就是网页，所以一般只需这一步）
+  // 安装包更新：只有 App 外壳本身换了才需要，会引导下载新的安装包
+  const apkVersion = (() => {
+    const m = navigator.userAgent.match(/DafeiyuApp\/(\d+)/);
+    if (m) return +m[1];
+    return window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? 1 : 0;
+  })();
+  $('#verText').textContent = `版本 ${WEB_VERSION}${apkVersion ? ' · App ' + apkVersion : ''}`;
+  function updateTip(text) { const t = $('#updateTip'); t.textContent = text; t.classList.toggle('hidden', !text); }
+  async function fetchVersion() {
+    const r = await fetch(`version.json?t=${Date.now()}`, { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }
+  async function checkUpdate(manual) {
+    const btn = $('#checkUpdate');
+    try {
+      if (manual) { btn.disabled = true; btn.textContent = '正在检查…'; }
+      const v = await fetchVersion();
+      if (v.web && v.web !== WEB_VERSION) {
+        if (!manual) { btn.textContent = '有新版本，点我更新'; btn.classList.add('has-update'); return; }
+        updateTip('正在更新到 ' + v.web + '…');
+        persistAll();
+        location.replace(location.pathname + '?u=' + Date.now());
+        return;
+      }
+      if (apkVersion && v.apk && apkVersion < v.apk) {
+        if (!manual) { btn.textContent = '有新安装包'; btn.classList.add('has-update'); return; }
+        if (confirm(`有新版安装包（App ${v.apk}），现在下载安装吗？\n下载完点开安装即可，记录不会丢失。`)) location.href = v.apkUrl;
+        return;
+      }
+      if (manual) updateTip('已经是最新版本 ' + WEB_VERSION);
+    } catch (e) {
+      if (manual) updateTip('检查更新失败，请检查网络后再试');
+    } finally {
+      if (manual) { btn.disabled = false; if (!btn.classList.contains('has-update')) btn.textContent = '检查更新'; }
+    }
+  }
+  $('#checkUpdate').addEventListener('click', () => checkUpdate(true));
+
   $('#menuBtn').addEventListener('click', openDrawer);
   $('#drawerMask').addEventListener('click', closeDrawer);
   document.querySelectorAll('.nav-item').forEach((b) => b.addEventListener('click', () => { closeDrawer(); switchView(b.dataset.view); }));
@@ -1448,7 +1507,9 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
     }
     started = true;
     migrateConvs();
+    purgeOldConvs();
     switchView('health');
+    setTimeout(() => checkUpdate(false), 3000);
     persistAll();
     renderSummary();
     renderMessages();
