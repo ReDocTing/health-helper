@@ -2,3 +2,5 @@ tools/*.local.json
 backup/
 node_modules/
 .claude/
+大肥鱼/
+.preview/

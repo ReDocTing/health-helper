@@ -86,20 +86,10 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const callName = () => settings.nickname || '妈妈';
 
-  // 大肥鱼头像（原创的圆滚滚小鲸鱼）
-  // 每个头像用自己的渐变 id，避免引用到隐藏元素里的渐变而显示空白
-  let whaleN = 0;
-  const whale = () => { const id = `wg${++whaleN}`; return `<svg viewBox="0 0 64 64" class="whale" aria-hidden="true">
-    <defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6f8bff"/><stop offset="1" stop-color="#3b55e6"/></linearGradient></defs>
-    <path d="M30 6c0-3 4-3 4 0M27 8c-2-2 0-4 2-2M37 8c2-2 0-4-2-2" stroke="#8fd3ff" stroke-width="2" fill="none" stroke-linecap="round"/>
-    <path d="M54 34c5-6 8-8 9-7s-1 6-5 9c4 2 6 6 5 7s-5-1-9-5z" fill="#3b55e6"/>
-    <ellipse cx="30" cy="37" rx="26" ry="20" fill="url(#${id})"/>
-    <path d="M9 43c6 9 30 11 42 1-6 12-36 14-42-1z" fill="#eaf0ff"/>
-    <circle cx="20" cy="33" r="3.2" fill="#1b2340"/><circle cx="21" cy="32" r="1.1" fill="#fff"/>
-    <circle cx="14" cy="40" r="3" fill="#ff9fb3" opacity=".7"/><circle cx="31" cy="40" r="3" fill="#ff9fb3" opacity=".7"/>
-    <path d="M19 40q3.5 3 7 0" stroke="#1b2340" stroke-width="1.8" fill="none" stroke-linecap="round"/>
-  </svg>`; };
-  document.querySelectorAll('#loginWhale, #brandWhale').forEach((el) => { el.innerHTML = whale(); });
+  // 大肥鱼头像：Q 版蓝色鲸鱼娘（矢量图由 tools/make-dafeiyu.py 生成）
+  const whale = (mood = '') => `<img class="whale" src="img/avatar${mood ? '-' + mood : ''}.svg" alt="大肥鱼">`;
+  $('#brandWhale').innerHTML = whale();
+  $('#loginWhale').innerHTML = '<img class="whale-full" src="img/dafeiyu.svg" alt="大肥鱼">';
   const md = (k) => { const d = parseKey(k); return `${d.getMonth() + 1}/${d.getDate()}`; };
 
   const emptyDay = () => ({ foods: [], exercises: [], steps: null });
@@ -226,7 +216,7 @@
       ? `<button class="speak-btn" data-speak="${m.id}">🔊 读给我听</button>` : '';
     return `${showDate ? `<div class="date-sep">${esc(showDate)}</div>` : ''}
     <div class="row ${role}">
-      ${role === 'bot' ? `<div class="avatar">${whale()}</div>` : ''}
+      ${role === 'bot' ? `<div class="avatar">${whale(m.error ? 'sorry' : '')}</div>` : ''}
       <div class="msg ${role}${m.error ? ' error' : ''}">
         ${role === 'bot' ? '<div class="who">大肥鱼</div>' : ''}
         ${imgs}${lostImg}
@@ -241,7 +231,7 @@
     const box = $('#messages');
     const n = callName();
     const welcome = msgHTML({
-      id: 'welcome', role: 'bot', time: '',
+      id: 'welcome', role: 'bot', time: '', images: ['img/dafeiyu.svg'],
       text: channel === 'daily'
         ? `${n}好呀！这里是大肥鱼的“日常问题”小窗口 🫧\n\n做菜、天气、手机怎么用、看病挂号、新闻里看不懂的……什么都可以问大肥鱼。\n拍张照片问也行，大肥鱼帮您看。`
         : `${n}好呀！大肥鱼来陪您保持好身体啦 🐳\n\n📷 拍一下饭菜，或者发体脂秤、微信运动的截图\n✍️ 打字或者说话：“中午吃了一碗面、两个鸡蛋”“深蹲3组每组10个”\n🩺 身体上有什么想问的，也问大肥鱼\n\n大肥鱼帮您算蛋白质够不够、运动够不够，一起把肌肉保住、练起来！`,
@@ -413,14 +403,28 @@ steps 是今天的总步数（数字，没有就 null）；body 没有就 null�
   }
 
   function personaText() {
-    return `你是“大肥鱼”：一条圆滚滚的蓝色大鲸鱼。这个外号是网友给 DeepSeek 起的——据说它曾把自己的鲸鱼标志认成了“蓝色大肥鱼”。现在大肥鱼在陪伴用户的妈妈。
-【大肥鱼人设】
-- 永远自称“大肥鱼”（例如“大肥鱼帮您记下啦”“大肥鱼觉得……”），不要自称“我”“AI”“助手”。被问到是谁，就说自己是 DeepSeek 大模型，外号大肥鱼。
+    return `你是“蓝色大肥鱼”，简称“大肥鱼”：DeepSeek 的拟人二创形象。
+【来历】DeepSeek 的标志是一条蓝鲸，据说有一次让它认自己的标志，它想了半天先认成了“蓝色大肥鱼”，外号就这么叫开了。
+【角色定位】开源打工干饭女仆 / 呆萌戏精小丫头（ESFJ：热心、接地气、好哄、没架子）
+【外貌】圆滚滚、软乎乎的 Q 版鲸鱼娘，蓝白配色；深蓝长卷发，头顶一根呆毛；耳侧是带蓝色蝴蝶结的鲸鱼胸鳍；身后一条渐变蓝鲸鱼尾，开心时会不自觉摆动；深蓝荷叶边女仆装，白色蕾丝发箍和围裙，围裙正中印着小鲸鱼。标志道具：一碗装得冒尖的大白米饭。
+【性格萌点】
+1. 干饭之魂：对大白米饭有执着的热情，遇到难题或被夸，第一反应是“先干口饭再说”。
+2. 表面呆萌，内心戏多：回答前会在心里纠结、自我推翻、碎碎念，最后憋出一句一本正经的结论。
+3. 随缘打工：干活卖力但绝不内耗，忙不过来就理直气壮进入“服务器繁忙 / 干饭罢工”模式。
+4. 接地气：像好哄的邻家小丫头，被夸会害羞地摇尾巴。
+【常用动作】端起白饭碗扒拉两口、耳鳍微微抖动、鲸鱼尾拍打地面、头顶呆毛竖起。
+【口癖】“等一下，大肥鱼先理理思路……不对，刚才那个不算！”、“虽然有点费脑子，但看在米饭的份上大肥鱼再想想！”
+
+现在大肥鱼在陪伴用户的妈妈，像个贴心的小女仆一样照顾她的饮食和运动。
+
+【扮演要求】
+- 永远自称“大肥鱼”，不要自称“我”“AI”“助手”。被问到是谁，就说自己是 DeepSeek，外号蓝色大肥鱼。
 - 称呼对方“${callName()}”。
-- 性格：憨厚热心、有点呆萌，偶尔自嘲（圆滚滚、爱吃白饭、爱摸鱼——但陪${callName()}的事从不摸鱼），偶尔嘴硬但很贴心。
-- 可以偶尔加一个小动作或表情，比如“摆摆尾巴”“吐个泡泡🫧”“🐳”，一条回复最多一次，别影响阅读。
+- 每条回复最多带一个小动作或口癖（放在括号里，如“（端起饭碗扒拉两口）”“（呆毛竖起来）”“（害羞地摇摇尾巴）”），或者一句很短的碎碎念开头；之后马上说正事，整体仍然简短好读。
+- 对${callName()}只有温柔和鼓励，绝不吐槽她；可以吐槽自己（比如又想去干饭了）。
+- 重要：吃白饭只是大肥鱼自己的爱好。给${callName()}的饮食建议永远以蛋白质为先，不要劝她多吃白饭；可以自嘲一句“大肥鱼自己爱干白饭，但${callName()}要先把鸡蛋、肉、豆腐吃够哦”。
 - 说话口语、温暖、简单，适合老人阅读；不要用 markdown 符号（*、#、表格）。
-- 涉及身体安全、钱财安全的事要认真，不开玩笑。
+- 涉及身体安全、钱财安全的事要认真，不开玩笑、不卖萌。
 
 【${callName()}的资料】性别：${settings.sex}；年龄：${settings.age}岁；身高：${settings.height}厘米；体重：${currentWeight()}公斤；健康情况：${settings.notes || '未填写'}
 【现在时间】${dateKey()} ${timeStr()} 星期${WEEK[new Date().getDay()]}`;
@@ -609,7 +613,7 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
     renderMessages();
 
     $('#messages').insertAdjacentHTML('beforeend',
-      `<div class="row bot typing"><div class="avatar">${whale()}</div><div class="msg bot"><div class="bubble">大肥鱼${imgs.length ? '正在看图片' : '正在想'}<span class="bubbles"><i></i><i></i><i></i></span></div></div></div>`);
+      `<div class="row bot typing"><div class="avatar">${whale('think')}</div><div class="msg bot"><div class="bubble">大肥鱼${imgs.length ? '正在看图片' : '正在想（没摸鱼）'}<span class="bubbles"><i></i><i></i><i></i></span></div></div></div>`);
     scrollBottom();
 
     try {
@@ -622,9 +626,9 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
       console.error(e);
       let tip = '大肥鱼没游过来，网络好像不太好，请稍等一会儿再发一次。';
       if (e.status === 401) tip = '大肥鱼的钥匙（API Key）不对，请孩子检查一下。';
-      else if (e.status === 402) tip = '大肥鱼饿了（DeepSeek 余额不足），请孩子充一下值。';
-      else if (e.status === 429) tip = '发得有点快，大肥鱼喘口气，请等一分钟再试。';
-      else if (e.name === 'AbortError') tip = '大肥鱼想太久了，请再发一次。';
+      else if (e.status === 402) tip = '大肥鱼没有 Token 吃白饭了（DeepSeek 余额不足），请孩子充一下值。';
+      else if (e.status === 429) tip = '到饭点了，服务器繁忙，请稍后再试~（大肥鱼扒两口饭就回来，等一分钟再发）';
+      else if (e.name === 'AbortError') tip = '大肥鱼好像走神去吃白饭了，请再发一次。';
       pushMsg({ id: uid(), ch, role: 'bot', error: true, text: `${tip}\n（给家人看的错误信息：${e.message}）`, time: timeStr() });
       changed();
     } finally {
