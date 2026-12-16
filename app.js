@@ -1,0 +1,1232 @@
+/* 健康小助手 —— 纯前端网页
+ * 数据：先存在本机浏览器（localStorage），可选同步到你自己的私有 GitHub 仓库（多设备 / 长期保存）
+ * AI：DeepSeek Chat Completions 接口（支持图片）
+ */
+(() => {
+  'use strict';
+
+  // =====================================================================
+  // 存储
+  // =====================================================================
+  const KEYS = {
+    settings: 'hz_settings', secrets: 'hz_secrets', days: 'hz_days', msgs: 'hz_msgs',
+    body: 'hz_body', deleted: 'hz_deleted', meta: 'hz_meta',
+  };
+  // 会同步到云端的个人资料
+  const DEFAULT_SETTINGS = {
+    model: 'deepseek-flash',
+    baseUrl: 'https://api.deepseek.com',
+    nickname: '',
+    sex: '女',
+    age: 70,
+    height: 158,
+    weight: 55,
+    notes: '',
+    proteinPerKg: 1.2,
+    stepGoal: 6000,
+    exerciseGoal: 30,
+    strengthGoal: 3,
+  };
+  // 只留在本机、永远不上传的
+  const DEFAULT_SECRETS = { apiKey: '', ghToken: '', ghRepo: '' };
+  const MAX_MSGS = 400;
+
+  const load = (k, d) => {
+    try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch { return d; }
+  };
+  const save = (k, v) => {
+    try {
+      localStorage.setItem(k, JSON.stringify(v));
+    } catch (e) {
+      if (k === KEYS.msgs) { // 空间不够：去掉旧消息里的图片
+        v.forEach((m, i) => { if (i < v.length - 30) { delete m.images; delete m.image; } });
+        try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ }
+      }
+    }
+  };
+
+  // 旧版本把 apiKey 放在 settings 里，这里迁移一下
+  const rawSettings = load(KEYS.settings, {});
+  let secrets = { ...DEFAULT_SECRETS, ...load(KEYS.secrets, {}) };
+  if (rawSettings.apiKey && !secrets.apiKey) secrets.apiKey = rawSettings.apiKey;
+  delete rawSettings.apiKey;
+
+  let settings = { ...DEFAULT_SETTINGS, ...rawSettings };
+  let days = load(KEYS.days, {});       // { 'YYYY-MM-DD': { foods:[], exercises:[], steps } }
+  let msgs = load(KEYS.msgs, []);       // [{ id, ts, role, text, images?, time, date, logged?, error? }]
+  let body = load(KEYS.body, []);       // [{ id, date, time, weight, bodyFat, muscle, ... }]
+  let deleted = load(KEYS.deleted, {}); // { id: 删除时间 } 用于多设备同步时不“复活”已删记录
+  let meta = { settingsUpdatedAt: 0, ...load(KEYS.meta, {}) };
+
+  function persistAll() {
+    save(KEYS.settings, settings); save(KEYS.secrets, secrets); save(KEYS.days, days);
+    save(KEYS.msgs, msgs); save(KEYS.body, body); save(KEYS.deleted, deleted); save(KEYS.meta, meta);
+  }
+
+  // 本地数据有变化：保存 + 稍后同步
+  function changed() {
+    persistAll();
+    scheduleSync(2000);
+  }
+
+  // =====================================================================
+  // 工具
+  // =====================================================================
+  const $ = (s) => document.querySelector(s);
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  const pad = (n) => String(n).padStart(2, '0');
+  const dateKey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const timeStr = (d = new Date()) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const parseKey = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+  const shiftDate = (k, delta) => { const d = parseKey(k); d.setDate(d.getDate() + delta); return dateKey(d); };
+  const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
+  const num = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0; };
+  const round = (v) => Math.round(num(v));
+  const r1 = (v) => Math.round(num(v) * 10) / 10;
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const callName = () => settings.nickname || '您';
+  const md = (k) => { const d = parseKey(k); return `${d.getMonth() + 1}/${d.getDate()}`; };
+
+  const emptyDay = () => ({ foods: [], exercises: [], steps: null });
+  const getDay = (key = dateKey()) => (days[key] ||= emptyDay());
+  const peekDay = (key) => days[key] || emptyDay();
+  const hasRecord = (key) => { const d = days[key]; return !!d && (d.foods.length || d.exercises.length || num(d.steps) > 0); };
+
+  const currentWeight = () => {
+    const b = [...body].reverse().find((x) => num(x.weight) > 0);
+    return b ? num(b.weight) : num(settings.weight) || 55;
+  };
+
+  function targets() {
+    const w = currentWeight();
+    const h = num(settings.height) || 158;
+    const a = num(settings.age) || 70;
+    const bmr = 10 * w + 6.25 * h - 5 * a + (settings.sex === '男' ? 5 : -161); // Mifflin-St Jeor
+    return {
+      protein: Math.round(w * (num(settings.proteinPerKg) || 1.2)),
+      kcal: Math.round((bmr * 1.4) / 50) * 50,
+      exercise: num(settings.exerciseGoal) || 30,
+      steps: num(settings.stepGoal) || 6000,
+      strength: num(settings.strengthGoal) || 3,
+    };
+  }
+
+  function totals(day) {
+    const t = { kcal: 0, protein: 0, exMin: 0, exKcal: 0, strengthMin: 0, steps: 0 };
+    day.foods.forEach((f) => { t.kcal += num(f.kcal); t.protein += num(f.protein); });
+    day.exercises.forEach((e) => {
+      t.exMin += num(e.minutes);
+      t.exKcal += num(e.kcal);
+      if (e.type === '力量') t.strengthMin += num(e.minutes);
+    });
+    t.steps = num(day.steps);
+    return t;
+  }
+
+  // 一条运动的文字描述：深蹲 3组×10次（共30次）· 5分钟 · 2公里
+  function exDesc(e) {
+    const p = [];
+    const sets = num(e.sets), reps = num(e.reps);
+    if (sets > 1 && reps) p.push(`${sets}组×${reps}次（共${sets * reps}次）`);
+    else if (reps) p.push(`${sets > 1 ? sets * reps : reps}次`);
+    if (num(e.minutes)) p.push(`${r1(e.minutes)}分钟`);
+    if (num(e.distance)) p.push(`${r1(e.distance)}公里`);
+    return p.join(' · ');
+  }
+  const exCount = (e) => (num(e.sets) || 1) * num(e.reps);
+
+  function strengthDaysIn(endKey, n) {
+    let c = 0;
+    for (let i = 0; i < n; i++) if (peekDay(shiftDate(endKey, -i)).exercises.some((e) => e.type === '力量')) c++;
+    return c;
+  }
+
+  // =====================================================================
+  // 今日进度条
+  // =====================================================================
+  function meter(label, value, goal, unit, opts = {}) {
+    const pct = goal > 0 ? Math.min(100, (value / goal) * 100) : 0;
+    let cls = value >= goal ? 'ok' : '';
+    if (opts.overIsBad && value > goal * 1.15) cls = 'over';
+    return `<div>
+      <div class="meter-label"><span>${label}</span><b>${round(value)}<small>/${round(goal)}${unit}</small></b></div>
+      <div class="bar ${cls}"><span style="width:${pct}%"></span></div>
+    </div>`;
+  }
+
+  function renderSummary() {
+    const now = new Date();
+    const t = totals(peekDay(dateKey()));
+    const g = targets();
+    $('#summary').innerHTML = `
+      <div class="summary-title">
+        <span>今天 ${now.getMonth() + 1}月${now.getDate()}日 星期${WEEK[now.getDay()]}</span>
+        <small>近7天力量训练 ${strengthDaysIn(dateKey(), 7)}/${g.strength} 天</small>
+      </div>
+      <div class="meters">
+        ${meter('🥚 蛋白质', t.protein, g.protein, '克')}
+        ${meter('🍚 热量', t.kcal, g.kcal, '千卡', { overIsBad: true })}
+        ${meter('🏃 运动', t.exMin, g.exercise, '分钟')}
+        ${meter('👣 步数', t.steps, g.steps, '步')}
+      </div>`;
+  }
+
+  // =====================================================================
+  // 聊天区
+  // =====================================================================
+  function logSummaryText(logged) {
+    if (!logged) return '';
+    const parts = [];
+    (logged.foods || []).forEach((f) => parts.push(`🍽 ${f.name}${f.amount ? ' ' + f.amount : ''}：蛋白质${round(f.protein)}克，${round(f.kcal)}千卡`));
+    (logged.exercises || []).forEach((e) => parts.push(`🏃 ${e.name} ${exDesc(e)}${e.type ? '（' + e.type + '）' : ''}`));
+    if (logged.steps) parts.push(`👣 今日步数 ${round(logged.steps)}`);
+    if (logged.body) {
+      const b = logged.body, bp = [];
+      if (b.weight) bp.push(`体重${b.weight}公斤`);
+      if (b.bodyFat) bp.push(`体脂${b.bodyFat}%`);
+      if (b.muscle) bp.push(`肌肉${b.muscle}公斤`);
+      if (b.skeletalMuscleRate) bp.push(`骨骼肌率${b.skeletalMuscleRate}%`);
+      parts.push(`⚖️ ${bp.join('，') || '已记录身体数据'}`);
+    }
+    if (logged.removed) parts.push(`🗑 删除了 ${logged.removed} 条记录`);
+    return parts.length ? '已记下：\n' + parts.join('\n') : '';
+  }
+
+  function msgHTML(m, showDate) {
+    const role = m.role === 'user' ? 'user' : 'bot';
+    const imgs = (m.images || (m.image ? [m.image] : [])).map((src) => `<img class="thumb" src="${src}" alt="图片">`).join('');
+    const lostImg = !imgs && m.imgCount ? `<div class="item-sub">[${m.imgCount}张图片]</div>` : '';
+    const logged = logSummaryText(m.logged);
+    const speak = role === 'bot' && 'speechSynthesis' in window && !m.error
+      ? `<button class="speak-btn" data-speak="${m.id}">🔊 读给我听</button>` : '';
+    return `${showDate ? `<div class="date-sep">${esc(showDate)}</div>` : ''}
+    <div class="msg ${role}${m.error ? ' error' : ''}">
+      ${imgs}${lostImg}
+      ${m.text ? `<div class="bubble">${esc(m.text)}</div>` : ''}
+      ${logged ? `<div class="logged">${esc(logged)}</div>` : ''}
+      <div class="msg-meta"><span>${esc(m.time || '')}</span>${speak}</div>
+    </div>`;
+  }
+
+  function renderMessages() {
+    const box = $('#messages');
+    const welcome = msgHTML({
+      id: 'welcome', role: 'bot', time: '',
+      text: `${settings.nickname ? settings.nickname + '，' : ''}您好！我是您的健康小助手。\n\n您可以：\n📷 拍一下饭菜，或者发体脂秤、微信运动的截图给我\n✍️ 直接打字或用语音说"中午吃了一碗面、两个鸡蛋"\n❓ 平时有什么问题也可以问我\n\n我帮您算算今天蛋白质吃够没有、运动够不够，一起把肌肉保住、练起来！`,
+    });
+    let lastDate = '';
+    const today = dateKey();
+    box.innerHTML = welcome + msgs.map((m) => {
+      const d = m.date || '';
+      const sep = d && d !== lastDate ? (d === today ? '今天' : d === shiftDate(today, -1) ? '昨天' : `${parseKey(d).getMonth() + 1}月${parseKey(d).getDate()}日`) : '';
+      lastDate = d || lastDate;
+      return msgHTML(m, sep);
+    }).join('');
+    scrollBottom();
+  }
+
+  function scrollBottom() {
+    const v = $('#chatView');
+    requestAnimationFrame(() => { v.scrollTop = v.scrollHeight; });
+  }
+
+  function pushMsg(m) {
+    msgs.push({ ts: Date.now(), date: dateKey(), ...m });
+    if (msgs.length > MAX_MSGS) msgs = msgs.slice(-MAX_MSGS);
+  }
+
+  // =====================================================================
+  // 图片
+  // =====================================================================
+  const readFile = (file) => new Promise((res, rej) => {
+    const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file);
+  });
+  const loadImg = (src) => new Promise((res, rej) => {
+    const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src;
+  });
+  async function resize(src, maxSide, quality) {
+    const img = await loadImg(src);
+    const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.width * scale);
+    c.height = Math.round(img.height * scale);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', quality);
+  }
+
+  let pending = []; // [{ full, thumb }]
+  async function addFiles(files) {
+    for (const f of files) {
+      if (!f.type.startsWith('image/') || pending.length >= 4) continue;
+      try {
+        const raw = await readFile(f);
+        pending.push({ full: await resize(raw, 1800, 0.85), thumb: await resize(raw, 300, 0.7) });
+      } catch (e) { console.error(e); }
+    }
+    renderPreview();
+  }
+  function renderPreview() {
+    const p = $('#preview');
+    p.classList.toggle('hidden', !pending.length);
+    p.innerHTML = pending.map((x, i) =>
+      `<div class="preview-item"><img src="${x.thumb}" alt=""><button data-rm="${i}" aria-label="去掉">✕</button></div>`).join('');
+  }
+
+  // =====================================================================
+  // 给 DeepSeek 的提示词
+  // =====================================================================
+  function dayBrief(key) {
+    const t = totals(peekDay(key));
+    return `蛋白质${round(t.protein)}克，热量${round(t.kcal)}千卡，运动${round(t.exMin)}分钟（力量${round(t.strengthMin)}分钟），步数${t.steps ? round(t.steps) : '未记录'}`;
+  }
+
+  function longTermBrief() {
+    // 近30天的概况，帮助 AI 看长期趋势
+    const g = targets();
+    const keys = [];
+    for (let i = 1; i <= 30; i++) { const k = shiftDate(dateKey(), -i); if (hasRecord(k)) keys.push(k); }
+    if (!keys.length) return '  （还没有）';
+    const sum = keys.reduce((s, k) => { const t = totals(peekDay(k)); s.p += t.protein; s.e += t.exMin; return s; }, { p: 0, e: 0 });
+    const pOk = keys.filter((k) => totals(peekDay(k)).protein >= g.protein * 0.9).length;
+    const proj = {};
+    keys.forEach((k) => peekDay(k).exercises.forEach((e) => {
+      const p = (proj[e.name] ||= { d: new Set(), c: 0, m: 0 });
+      p.d.add(k); p.c += exCount(e); p.m += num(e.minutes);
+    }));
+    const projText = Object.entries(proj).sort((a, b) => b[1].d.size - a[1].d.size).slice(0, 6)
+      .map(([n, p]) => `${n}${p.d.size}天${p.c ? '共' + p.c + '次' : ''}${p.m ? '共' + round(p.m) + '分钟' : ''}`).join('；');
+    return `  记录了${keys.length}天，平均每天蛋白质${round(sum.p / keys.length)}克（达标${pOk}天），平均运动${round(sum.e / keys.length)}分钟，近30天力量训练${strengthDaysIn(shiftDate(dateKey(), -1), 30)}天
+  运动项目：${projText || '无'}`;
+  }
+
+  function systemPrompt() {
+    const now = new Date();
+    const g = targets();
+    const today = peekDay(dateKey());
+    const t = totals(today);
+
+    const foodLines = today.foods.map((f) =>
+      `  - [id:${f.id}] ${f.time || ''} ${f.meal || ''} ${f.name} ${f.amount || ''}：蛋白质${round(f.protein)}克，${round(f.kcal)}千卡`).join('\n') || '  （还没有）';
+    const exLines = today.exercises.map((e) =>
+      `  - [id:${e.id}] ${e.time || ''} ${e.name} ${exDesc(e)}（${e.type || '其他'}），约${round(e.kcal)}千卡`).join('\n') || '  （还没有）';
+    const exNames = [...new Set(Object.values(days).flatMap((d) => d.exercises.map((e) => e.name)))].slice(-40).join('、') || '（还没有）';
+
+    const recent = [];
+    for (let i = 1; i <= 7; i++) { const k = shiftDate(dateKey(), -i); if (hasRecord(k)) recent.push(`  - ${k}：${dayBrief(k)}`); }
+
+    const bodyLines = body.slice(-6).map((b) => {
+      const f = [];
+      if (b.weight) f.push(`体重${b.weight}kg`);
+      if (b.bodyFat) f.push(`体脂率${b.bodyFat}%`);
+      if (b.muscle) f.push(`肌肉量${b.muscle}kg`);
+      if (b.skeletalMuscleRate) f.push(`骨骼肌率${b.skeletalMuscleRate}%`);
+      if (b.visceralFat) f.push(`内脏脂肪${b.visceralFat}`);
+      if (b.bmr) f.push(`基础代谢${b.bmr}`);
+      if (b.bmi) f.push(`BMI ${b.bmi}`);
+      return `  - ${b.date}：${f.join('，')}`;
+    }).join('\n') || '  （还没有）';
+
+    return `你是一位耐心、温暖、懂营养和老年运动的家庭健康助手，陪伴一位老人。
+你有两类工作：
+A. 健康记录：帮老人记录饮食和运动，核心目标是维持住肌肉、最好能增肌（预防肌少症），同时保证安全。
+B. 日常问答：老人问别的问题（生活、天气常识、手机怎么用、做菜、聊天等）也要耐心解答。
+
+【老人资料】
+称呼：${settings.nickname || '（未填写，用“您”）'}；性别：${settings.sex}；年龄：${settings.age}岁；身高：${settings.height}厘米；当前体重：${currentWeight()}公斤
+健康情况：${settings.notes || '未填写'}
+
+【每日目标】
+- 蛋白质 ${g.protein} 克（${settings.proteinPerKg} 克/公斤体重），尽量三餐平均，每餐 25–30 克优质蛋白（鸡蛋、牛奶、酸奶、豆腐豆浆、鱼虾、瘦肉、鸡肉）
+- 热量约 ${g.kcal} 千卡（不用刻意节食，老人吃太少会掉肌肉）
+- 每天运动 ${g.exercise} 分钟以上；每周力量训练 ${g.strength} 次（如坐站起立、靠墙静蹲、提踵、弹力带、扶椅子抬腿、靠墙俯卧撑）；每天步数 ${g.steps} 步
+
+【现在时间】${dateKey(now)} ${timeStr(now)} 星期${WEEK[now.getDay()]}
+
+【今天已记录】合计：${dayBrief(dateKey())}，蛋白质还差 ${Math.max(0, g.protein - round(t.protein))} 克
+饮食：
+${foodLines}
+运动：
+${exLines}
+
+【最近7天】
+${recent.join('\n') || '  （还没有）'}
+近7天做过力量训练的天数（含今天）：${strengthDaysIn(dateKey(), 7)}
+
+【近30天概况】
+${longTermBrief()}
+
+【身体数据（体脂秤等，按时间）】
+${bodyLines}
+
+【你的任务】
+1. 从这条消息（文字或图片）里找出“新”的饮食、运动、步数、身体数据，估算后记录。已经在【今天已记录】里的不要重复记。
+   - 饭菜照片：认出食物，按常见家庭份量估算重量、热量、蛋白质。
+   - 体脂秤/体检报告截图：读出体重、体脂率、肌肉量、骨骼肌率、内脏脂肪、基础代谢、BMI 等数字，看不清的填 null。
+   - 微信运动/手环截图：读出今日总步数和运动记录。
+   - 运动要拆成单个动作分别记，例如“深蹲3组每组10次、快走20分钟”记成两条。
+     力量动作记组数 sets 和每组次数 reps（没说分组就 sets=1，reps=总次数），时长没说就按动作估算（如深蹲、坐站起立每10次约1分钟）。
+     跑步/快走/骑车等记 minutes，说了距离就记 distance（公里）。
+     name 用常见的标准名称，同一个动作每次叫同一个名字，优先沿用以前用过的名称：${exNames}
+   - 老人说的是“昨天”等非今天的事，也照记，但在回复里提一句。
+2. 老人说之前记错了、要改，把要删的记录 id 放进 remove_ids，再按正确的重新记。
+3. 回复老人（reply 字段）：
+   - 像家里晚辈说话一样亲切、口语化、多鼓励，称呼用“${callName()}”。
+   - 简短：一般不超过 150 字，分 2–4 小段，用换行分开。不要用 markdown 符号（不要 *、#、-、表格）。
+   - 记录类消息：先肯定做得好的地方；再说今天进度（蛋白质还差多少克、运动/步数够不够、这周力量训练做了几次）；最后给 1 条具体、马上能做的建议（例如“晚饭加一个鸡蛋和一杯牛奶，大概能补 14 克蛋白质”，或“看电视时做 2 组坐站起立，每组 10 次”）。
+   - 收到身体数据时，和之前比较肌肉量/体重的变化，肌肉稳住或增加要大力表扬；下降了要温和地说明原因和办法。
+   - 日常问答：正常回答，数组留空，不必硬扯到健康上。
+4. 安全第一：提到胸闷胸痛、头晕、摔倒、血压血糖明显异常、突然消瘦等，要提醒及时告诉家人或就医。有肾病等慢病时蛋白质要听医生的。不推荐药物和保健品。力量训练强调扶稳、量力而行、不憋气。
+
+【输出格式】只输出一个 json 对象，不要输出别的内容：
+{
+  "reply": "给老人的回复",
+  "foods": [{"name": "水煮蛋", "amount": "2个", "meal": "早餐|午餐|晚餐|加餐", "kcal": 144, "protein": 12.6}],
+  "exercises": [{"name": "深蹲", "type": "力量|有氧|平衡拉伸|其他", "sets": 3, "reps": 10, "minutes": 5, "distance": null, "kcal": 25}, {"name": "快走", "type": "有氧", "sets": null, "reps": null, "minutes": 20, "distance": 1.5, "kcal": 70}],
+  "steps": null,
+  "body": null,
+  "remove_ids": []
+}
+steps 是今天的总步数（数字，没有就 null）；body 没有就 null，有就是 {"weight": 55.2, "bodyFat": 30.1, "muscle": 36.5, "skeletalMuscleRate": 25.3, "visceralFat": 7, "bmr": 1150, "bmi": 22.1}，不知道的字段填 null。`;
+  }
+
+  function historyMessages() {
+    const recent = msgs.filter((m) => !m.error).slice(-10);
+    return recent.map((m) => {
+      if (m.role === 'user') {
+        const n = (m.images || []).length || m.imgCount || 0;
+        return { role: 'user', content: `${n ? `[发了${n}张图片] ` : ''}${m.text || ''}`.trim() || '[图片]' };
+      }
+      return { role: 'assistant', content: JSON.stringify({ reply: m.text, note: logSummaryText(m.logged) }) };
+    });
+  }
+
+  // =====================================================================
+  // 调用 DeepSeek
+  // =====================================================================
+  async function callDeepSeek(userText, images) {
+    const content = images.length
+      ? [{ type: 'text', text: userText || '请看图片，帮我记录。' }, ...images.map((u) => ({ type: 'image_url', image_url: { url: u } }))]
+      : userText;
+
+    const baseBody = {
+      model: settings.model || 'deepseek-flash',
+      messages: [{ role: 'system', content: systemPrompt() }, ...historyMessages(), { role: 'user', content }],
+      temperature: 0.6,
+      max_tokens: 2000,
+    };
+    const url = (settings.baseUrl || 'https://api.deepseek.com').replace(/\/+$/, '') + '/chat/completions';
+
+    const doFetch = async (bodyObj) => {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 120000);
+      try {
+        return await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secrets.apiKey}` },
+          body: JSON.stringify(bodyObj),
+          signal: ctrl.signal,
+        });
+      } finally { clearTimeout(timer); }
+    };
+
+    let res = await doFetch({ ...baseBody, response_format: { type: 'json_object' } });
+    if (res.status === 400) res = await doFetch(baseBody); // 个别组合不支持 json_object，退回普通模式
+    if (!res.ok) {
+      let detail = '';
+      try { detail = (await res.json())?.error?.message || ''; } catch { /* ignore */ }
+      const err = new Error(`HTTP ${res.status} ${detail}`);
+      err.status = res.status;
+      throw err;
+    }
+    const data = await res.json();
+    return parseResult((data?.choices?.[0]?.message?.content || '').trim());
+  }
+
+  function parseResult(raw) {
+    if (!raw) return { reply: '我刚才走神了，没听清，您再说一遍好吗？' };
+    const tryParse = (s) => { try { return JSON.parse(s); } catch { return null; } };
+    let obj = tryParse(raw);
+    if (!obj) {
+      const m = raw.replace(/```(json)?/g, '').match(/\{[\s\S]*\}/);
+      if (m) obj = tryParse(m[0]);
+    }
+    return obj && typeof obj === 'object' ? obj : { reply: raw };
+  }
+
+  // =====================================================================
+  // 把 AI 识别的结果写进记录
+  // =====================================================================
+  function mealByTime(d = new Date()) {
+    const h = d.getHours();
+    if (h < 10) return '早餐';
+    if (h < 15) return '午餐';
+    if (h >= 17 && h < 21) return '晚餐';
+    return '加餐';
+  }
+
+  function tombstone(id) { deleted[id] = Date.now(); }
+
+  function applyResult(r) {
+    const key = dateKey();
+    const day = getDay(key);
+    const now = new Date();
+    const logged = {};
+
+    const rm = Array.isArray(r.remove_ids) ? r.remove_ids.map(String) : [];
+    if (rm.length) {
+      const before = day.foods.length + day.exercises.length;
+      day.foods = day.foods.filter((f) => !rm.includes(String(f.id)) || (tombstone(f.id), false));
+      day.exercises = day.exercises.filter((e) => !rm.includes(String(e.id)) || (tombstone(e.id), false));
+      const removed = before - day.foods.length - day.exercises.length;
+      if (removed) logged.removed = removed;
+    }
+
+    if (Array.isArray(r.foods) && r.foods.length) {
+      logged.foods = r.foods.filter((f) => f && f.name).map((f) => ({
+        id: uid(), name: String(f.name), amount: f.amount ? String(f.amount) : '',
+        meal: ['早餐', '午餐', '晚餐', '加餐'].includes(f.meal) ? f.meal : mealByTime(now),
+        kcal: round(f.kcal), protein: r1(f.protein), time: timeStr(now),
+      }));
+      day.foods.push(...logged.foods);
+    }
+
+    if (Array.isArray(r.exercises) && r.exercises.length) {
+      logged.exercises = r.exercises.filter((e) => e && e.name).map((e) => ({
+        id: uid(), name: String(e.name).trim(), minutes: r1(e.minutes),
+        sets: num(e.sets) > 0 ? round(e.sets) : (num(e.reps) > 0 ? 1 : 0), reps: round(e.reps),
+        distance: r1(e.distance ?? e.distance_km),
+        type: ['力量', '有氧', '平衡拉伸'].includes(e.type) ? e.type : '其他',
+        kcal: round(e.kcal), time: timeStr(now),
+      }));
+      day.exercises.push(...logged.exercises);
+    }
+
+    if (num(r.steps) > 0) {
+      day.steps = Math.max(num(day.steps), round(r.steps));
+      logged.steps = day.steps;
+    }
+
+    if (r.body && typeof r.body === 'object') {
+      const b = {};
+      ['weight', 'bodyFat', 'muscle', 'skeletalMuscleRate', 'visceralFat', 'bmr', 'bmi'].forEach((k) => {
+        if (num(r.body[k]) > 0) b[k] = r1(r.body[k]);
+      });
+      if (Object.keys(b).length) {
+        // 同一天多次称重只保留最新一次
+        body.filter((x) => x.date === key).forEach((x) => tombstone(x.id));
+        body = body.filter((x) => x.date !== key);
+        body.push({ id: uid(), date: key, time: timeStr(now), ...b });
+        body.sort((a, c) => (a.date < c.date ? -1 : 1));
+        logged.body = b;
+      }
+    }
+    return Object.keys(logged).length ? logged : null;
+  }
+
+  // =====================================================================
+  // 发送消息
+  // =====================================================================
+  let busy = false;
+
+  async function send(textOverride) {
+    if (busy) return;
+    const input = $('#textInput');
+    const text = (textOverride ?? input.value).trim();
+    const imgs = pending.slice();
+    if (!text && !imgs.length) return;
+
+    if (!secrets.apiKey) {
+      alert('还没有设置 DeepSeek 的 API Key，请家人在“设置”里填写。');
+      openSettings();
+      return;
+    }
+
+    busy = true;
+    $('#sendBtn').disabled = true;
+    pushMsg({ id: uid(), role: 'user', text, time: timeStr(), images: imgs.map((x) => x.thumb), imgCount: imgs.length });
+    changed();
+    if (textOverride == null) input.value = '';
+    autoGrow();
+    pending = [];
+    renderPreview();
+    renderMessages();
+
+    $('#messages').insertAdjacentHTML('beforeend',
+      `<div class="msg bot typing"><div class="bubble">${imgs.length ? '正在看图片' : '正在想'}<span class="dots"></span></div></div>`);
+    scrollBottom();
+
+    try {
+      const r = await callDeepSeek(text, imgs.map((x) => x.full));
+      const logged = applyResult(r);
+      pushMsg({ id: uid(), role: 'bot', text: String(r.reply || '好的，记下了。'), time: timeStr(), logged });
+      changed();
+      renderSummary();
+    } catch (e) {
+      console.error(e);
+      let tip = '网络好像不太好，请稍等一会儿再发一次。';
+      if (e.status === 401) tip = 'API Key 不对，请家人在设置里检查一下。';
+      else if (e.status === 402) tip = 'DeepSeek 账户余额不足了，请家人充值。';
+      else if (e.status === 429) tip = '发得有点快，请等一分钟再试。';
+      else if (e.name === 'AbortError') tip = '等了太久没有回应，请再发一次。';
+      pushMsg({ id: uid(), role: 'bot', error: true, text: `${tip}\n（给家人看的错误信息：${e.message}）`, time: timeStr() });
+      changed();
+    } finally {
+      busy = false;
+      $('#sendBtn').disabled = false;
+      renderMessages();
+    }
+  }
+
+  // =====================================================================
+  // 健康统计页
+  // =====================================================================
+  let statRange = 30;          // 7 / 30 / 90 / 0(全部)
+  let viewDate = dateKey();    // 明细查看的日期
+
+  function rangeKeys() {
+    const today = dateKey();
+    let n = statRange;
+    if (!n) {
+      const all = Object.keys(days).concat(body.map((b) => b.date)).sort();
+      n = all.length ? Math.round((parseKey(today) - parseKey(all[0])) / 86400000) + 1 : 7;
+      n = Math.max(n, 7);
+    }
+    const keys = [];
+    for (let i = n - 1; i >= 0; i--) keys.push(shiftDate(today, -i));
+    return keys;
+  }
+
+  // 数据多时按周汇总（取有记录日子的平均）
+  function buckets(keys) {
+    if (keys.length <= 45) return keys.map((k) => ({ label: md(k), keys: [k] }));
+    const out = [];
+    for (let i = 0; i < keys.length; i += 7) {
+      const ks = keys.slice(i, i + 7);
+      out.push({ label: md(ks[0]), keys: ks, week: true });
+    }
+    return out;
+  }
+
+  function bucketValue(bk, fn) {
+    const rec = bk.keys.filter(hasRecord);
+    if (!rec.length) return null;
+    return rec.reduce((s, k) => s + fn(totals(peekDay(k))), 0) / rec.length;
+  }
+
+  // 柱状图（SVG）。series: [{ name, color, values[] }] 堆叠；target 画一条虚线
+  function barChart(id, labels, series, target, unit, tips) {
+    const W = 420, H = 210, L = 34, R = 6, T = 10, B = 26;
+    const n = labels.length;
+    const totalsArr = labels.map((_, i) => series.reduce((s, se) => s + (se.values[i] || 0), 0));
+    const max = Math.max(target || 0, ...totalsArr, 1) * 1.1;
+    const y = (v) => T + (H - T - B) * (1 - v / max);
+    const step = (W - L - R) / n;
+    const bw = Math.max(2, Math.min(28, step - 2));
+    let s = `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img">`;
+    // 网格
+    [0, 0.5, 1].forEach((f) => {
+      const v = Math.round(max / 1.1 * f);
+      s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="grid"/>
+            <text x="${L - 6}" y="${y(v) + 5}" class="axis" text-anchor="end">${v}</text>`;
+    });
+    if (target) s += `<line x1="${L}" x2="${W - R}" y1="${y(target)}" y2="${y(target)}" class="target"/>`;
+    labels.forEach((lb, i) => {
+      const x = L + step * i + (step - bw) / 2;
+      let acc = 0;
+      series.forEach((se, si) => {
+        const v = se.values[i] || 0;
+        if (v <= 0) return;
+        const y0 = y(acc), y1 = y(acc + v);
+        const h = Math.max(1, y0 - y1 - (si > 0 ? 2 : 0));
+        const isTop = series.slice(si + 1).every((o) => !(o.values[i] > 0));
+        const rr = isTop ? Math.min(4, bw / 2, h) : 0;
+        s += `<path d="${roundTopRect(x, y0 - h - (si > 0 ? 2 : 0) + (si > 0 ? 0 : 0), bw, h, rr)}" fill="${se.color}"/>`;
+        acc += v;
+      });
+      const every = Math.ceil(n / 5);
+      if ((n - 1 - i) % every === 0) {
+        const last = i === n - 1 && n > 10;
+        s += `<text x="${last ? W - R : x + bw / 2}" y="${H - 8}" class="axis" text-anchor="${last ? 'end' : 'middle'}">${lb}</text>`;
+      }
+      // 透明点击区域
+      s += `<rect x="${L + step * i}" y="${T}" width="${step}" height="${H - T - B}" fill="transparent" data-tip="${esc(tips[i])}" data-chart="${id}"/>`;
+    });
+    return s + '</svg>';
+  }
+
+  function roundTopRect(x, yTop, w, h, r) {
+    // 柱子顶部圆角 r，底部直角贴基线
+    const yb = yTop + h;
+    return `M${x},${yb} L${x},${yTop + r} Q${x},${yTop} ${x + r},${yTop} L${x + w - r},${yTop} Q${x + w},${yTop} ${x + w},${yTop + r} L${x + w},${yb} Z`;
+  }
+
+  // 折线图（单指标），points: [{ date, v }]
+  function lineChart(id, points, unit, color) {
+    const W = 420, H = 190, L = 40, R = 84, T = 14, B = 26;
+    if (!points.length) return '<div class="empty">这段时间没有数据</div>';
+    const vs = points.map((p) => p.v);
+    let lo = Math.min(...vs), hi = Math.max(...vs);
+    const padV = Math.max((hi - lo) * 0.25, hi * 0.02, 0.5);
+    lo -= padV; hi += padV;
+    const t0 = parseKey(points[0].date).getTime();
+    const t1 = parseKey(points[points.length - 1].date).getTime();
+    const x = (d) => points.length === 1 ? (L + W - R) / 2 : L + (W - L - R) * ((parseKey(d).getTime() - t0) / (t1 - t0 || 1));
+    const y = (v) => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+    let s = `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img">`;
+    [lo + padV, hi - padV].forEach((v) => {
+      s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="grid"/>
+            <text x="${L - 6}" y="${y(v) + 5}" class="axis" text-anchor="end">${r1(v)}</text>`;
+    });
+    s += `<polyline points="${points.map((p) => `${x(p.date)},${y(p.v)}`).join(' ')}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
+    points.forEach((p, i) => {
+      s += `<circle cx="${x(p.date)}" cy="${y(p.v)}" r="5" fill="${color}" stroke="#fff" stroke-width="2"/>
+            <circle cx="${x(p.date)}" cy="${y(p.v)}" r="16" fill="transparent" data-tip="${esc(`${p.date}：${p.v}${unit}`)}" data-chart="${id}"/>`;
+      if (i === points.length - 1) {
+        s += `<text x="${x(p.date) + 10}" y="${y(p.v) + 5}" class="val">${p.v}${unit}</text>`;
+      }
+    });
+    s += `<text x="${L}" y="${H - 8}" class="axis">${md(points[0].date)}</text>`;
+    if (points.length > 1) s += `<text x="${W - R}" y="${H - 8}" class="axis" text-anchor="end">${md(points[points.length - 1].date)}</text>`;
+    return s + '</svg>';
+  }
+
+  function changeText(points, unit, goodUp) {
+    if (points.length < 2) return '';
+    const d = r1(points[points.length - 1].v - points[0].v);
+    if (Math.abs(d) < 0.05) return `<span class="chg">基本持平</span>`;
+    const good = goodUp == null ? null : (d > 0) === goodUp;
+    const cls = good == null ? '' : good ? 'good' : 'bad';
+    return `<span class="chg ${cls}">${d > 0 ? '↑ 增加' : '↓ 减少'} ${Math.abs(d)}${unit}</span>`;
+  }
+
+  function renderStats() {
+    const g = targets();
+    const keys = rangeKeys();
+    const rec = keys.filter(hasRecord);
+    const bks = buckets(keys);
+    const weekly = bks[0]?.week;
+
+    // ---- 概览 ----
+    const avg = (fn) => rec.length ? rec.reduce((s, k) => s + fn(totals(peekDay(k))), 0) / rec.length : 0;
+    const pOk = rec.filter((k) => totals(peekDay(k)).protein >= g.protein * 0.9).length;
+    const sDays = keys.filter((k) => peekDay(k).exercises.some((e) => e.type === '力量')).length;
+    const weeks = Math.max(1, keys.length / 7);
+    const stepDays = rec.filter((k) => num(peekDay(k).steps) > 0);
+    const avgSteps = stepDays.length ? stepDays.reduce((s, k) => s + num(peekDay(k).steps), 0) / stepDays.length : 0;
+
+    const tile = (label, value, sub) => `<div class="tile"><div class="tile-label">${label}</div><div class="tile-value">${value}</div><div class="tile-sub">${sub}</div></div>`;
+
+    const overview = `<div class="tiles">
+      ${tile('记录天数', `${rec.length}<small>天</small>`, `共 ${keys.length} 天`)}
+      ${tile('平均蛋白质', `${round(avg((t) => t.protein))}<small>克</small>`, `目标 ${g.protein} 克 · 达标 ${pOk} 天`)}
+      ${tile('平均运动', `${round(avg((t) => t.exMin))}<small>分钟</small>`, `目标 ${g.exercise} 分钟/天`)}
+      ${tile('力量训练', `${r1(sDays / weeks)}<small>次/周</small>`, `目标 ${g.strength} 次/周 · 共 ${sDays} 天`)}
+      ${tile('平均步数', avgSteps ? `${round(avgSteps)}<small>步</small>` : '-', `目标 ${g.steps} 步`)}
+      ${tile('平均热量', `${round(avg((t) => t.kcal))}<small>千卡</small>`, `参考 ${g.kcal} 千卡`)}
+    </div>`;
+
+    // ---- 蛋白质柱状图 ----
+    const pVals = bks.map((bk) => bucketValue(bk, (t) => t.protein) || 0);
+    const pTips = bks.map((bk, i) => `${weekly ? bk.label + ' 这一周平均' : bk.label}：蛋白质 ${round(pVals[i])} 克`);
+    const proteinChart = barChart('p', bks.map((b) => b.label), [{ name: '蛋白质', color: '#2f7d4f', values: pVals }], g.protein, '克', pTips);
+
+    // ---- 运动柱状图（力量 + 其他）----
+    const sVals = bks.map((bk) => bucketValue(bk, (t) => t.strengthMin) || 0);
+    const oVals = bks.map((bk) => bucketValue(bk, (t) => t.exMin - t.strengthMin) || 0);
+    const eTips = bks.map((bk, i) => `${weekly ? bk.label + ' 这一周平均' : bk.label}：力量 ${round(sVals[i])} 分钟，其他运动 ${round(oVals[i])} 分钟`);
+    const exChart = barChart('e', bks.map((b) => b.label), [
+      { name: '力量训练', color: '#2f7d4f', values: sVals },
+      { name: '其他运动', color: '#e0812b', values: oVals },
+    ], g.exercise, '分钟', eTips);
+
+    // ---- 身体数据趋势 ----
+    const inRange = body.filter((b) => b.date >= keys[0]);
+    const pts = (k) => inRange.filter((b) => num(b[k]) > 0).map((b) => ({ date: b.date, v: num(b[k]) }));
+    const muscle = pts('muscle'), weight = pts('weight'), fat = pts('bodyFat'), smr = pts('skeletalMuscleRate');
+    const bodyCard = (title, p, unit, goodUp, color) => p.length ? `
+      <div class="card">
+        <h3>${title} ${changeText(p, unit, goodUp)}</h3>
+        ${lineChart(title, p, unit, color)}
+        <div class="tip-line" data-tip-for="${title}">点一下圆点看具体数字</div>
+      </div>` : '';
+
+    // ---- 当天明细 ----
+    const day = peekDay(viewDate);
+    const t = totals(day);
+    const isToday = viewDate === dateKey();
+    const meals = ['早餐', '午餐', '晚餐', '加餐'];
+    const foodsHTML = day.foods.length ? meals.map((meal) => {
+      const list = day.foods.filter((f) => (f.meal || '加餐') === meal);
+      if (!list.length) return '';
+      const p = list.reduce((s, f) => s + num(f.protein), 0);
+      return `<div class="item-sub" style="margin-top:6px">${meal}（蛋白质 ${round(p)} 克）</div>` + list.map((f) => `
+        <div class="item">
+          <div class="item-main">${esc(f.name)} ${esc(f.amount || '')}
+            <div class="item-sub">蛋白质 ${round(f.protein)} 克 · ${round(f.kcal)} 千卡</div></div>
+          <button class="del-btn" data-del-food="${f.id}">删除</button>
+        </div>`).join('');
+    }).join('') : '<div class="empty">这天没有饮食记录</div>';
+    const exHTML = day.exercises.length ? day.exercises.map((e) => `
+      <div class="item">
+        <div class="item-main">${esc(e.name)} <span class="ex-tag t-${esc(e.type)}">${esc(e.type)}</span>
+          <div class="item-sub">${esc(exDesc(e) || '-')} · 约 ${round(e.kcal)} 千卡</div></div>
+        <button class="del-btn" data-del-ex="${e.id}">删除</button>
+      </div>`).join('') : '<div class="empty">这天没有运动记录</div>';
+
+    // ---- 运动项目统计 ----
+    const proj = {};
+    keys.forEach((k) => peekDay(k).exercises.forEach((e) => {
+      const p = (proj[e.name] ||= { name: e.name, type: e.type, days: new Set(), count: 0, minutes: 0, distance: 0, best: 0, last: k });
+      p.days.add(k);
+      p.count += exCount(e);
+      p.minutes += num(e.minutes);
+      p.distance += num(e.distance);
+      p.best = Math.max(p.best, exCount(e));
+      if (k > p.last) p.last = k;
+    }));
+    const projList = Object.values(proj).sort((a, b) => b.days.size - a.days.size || b.minutes - a.minutes);
+    const projHTML = projList.length ? projList.map((p) => {
+      const f = [`练了 <b>${p.days.size}</b> 天`];
+      if (p.count) f.push(`共 <b>${p.count}</b> 次`);
+      if (p.minutes) f.push(`共 <b>${round(p.minutes)}</b> 分钟`);
+      if (p.distance) f.push(`共 <b>${r1(p.distance)}</b> 公里`);
+      return `<div class="item">
+        <div class="item-main">${esc(p.name)} <span class="ex-tag t-${esc(p.type)}">${esc(p.type)}</span>
+          <div class="item-sub">${f.join(' · ')}</div>
+          <div class="item-sub">最近一次 ${md(p.last)}${p.best ? ` · 单次最多 ${p.best} 次` : ''}</div></div>
+      </div>`;
+    }).join('') : '<div class="empty">这段时间还没有运动记录。跟我说“今天深蹲3组每组10次”就会记下来。</div>';
+
+    // 最近 14 天打卡：每天做了哪类运动
+    const calKeys = []; for (let i = 13; i >= 0; i--) calKeys.push(shiftDate(dateKey(), -i));
+    const calHTML = calKeys.map((k) => {
+      const ex = peekDay(k).exercises;
+      const st = ex.some((e) => e.type === '力量'), ae = ex.some((e) => e.type !== '力量');
+      const d = parseKey(k);
+      return `<div class="cal-cell ${st ? 'st' : ae ? 'ae' : ''}" title="${md(k)}">
+        <div class="cal-wd">${k === dateKey() ? '今' : WEEK[d.getDay()]}</div>
+        <div class="cal-ic">${st ? '💪' : ae ? '🚶' : '·'}</div>
+        <div class="cal-d">${d.getDate()}</div></div>`;
+    }).join('');
+
+    const bodyRows = body.slice().reverse().slice(0, 30).map((b) => `
+      <tr><td>${md(b.date)}</td><td>${b.weight ?? '-'}</td><td>${b.bodyFat ?? '-'}</td>
+      <td>${b.muscle ?? '-'}</td><td>${b.skeletalMuscleRate ?? '-'}</td>
+      <td><button class="del-btn" data-del-body="${b.id}">✕</button></td></tr>`).join('');
+
+    $('#records').innerHTML = `
+      <div class="range-row">
+        ${[[7, '近7天'], [30, '近30天'], [90, '近3个月'], [0, '全部']].map(([v, l]) =>
+          `<button class="range ${statRange === v ? 'active' : ''}" data-range="${v}">${l}</button>`).join('')}
+      </div>
+      ${overview}
+      <div class="card">
+        <h3>🥚 每天蛋白质${weekly ? '（按周平均）' : ''} <span class="chg">虚线＝目标 ${g.protein} 克</span></h3>
+        ${proteinChart}
+        <div class="tip-line" data-tip-for="p">点一下柱子看具体数字</div>
+      </div>
+      <div class="card">
+        <h3>🏃 每天运动${weekly ? '（按周平均）' : ''} <span class="chg">虚线＝目标 ${g.exercise} 分钟</span></h3>
+        ${exChart}
+        <div class="legend"><span><i style="background:#2f7d4f"></i>力量训练</span><span><i style="background:#e0812b"></i>其他运动</span></div>
+        <div class="tip-line" data-tip-for="e">点一下柱子看具体数字</div>
+      </div>
+      <div class="card">
+        <h3>🗓 最近两周运动打卡</h3>
+        <div class="cal">${calHTML}</div>
+        <div class="legend"><span>💪 做了力量训练</span><span>🚶 只做了其他运动</span></div>
+      </div>
+      <div class="card">
+        <h3>🏋️ 运动项目统计 <span class="chg">${statRange ? '近' + keys.length + '天' : '全部'}</span></h3>
+        ${projHTML}
+      </div>
+      ${bodyCard('💪 肌肉量', muscle, '公斤', true, '#2f7d4f')}
+      ${bodyCard('💪 骨骼肌率', smr, '%', true, '#2f7d4f')}
+      ${bodyCard('⚖️ 体重', weight, '公斤', null, '#3a6ea5')}
+      ${bodyCard('📉 体脂率', fat, '%', false, '#3a6ea5')}
+      ${!body.length ? '<div class="card"><h3>⚖️ 身体数据</h3><div class="empty">在聊天里发一张体脂秤截图，就会自动画出肌肉、体重的变化曲线。</div></div>' : ''}
+
+      <div class="card">
+        <div class="day-nav">
+          <button data-day="-1">◀ 前一天</button>
+          <b>${isToday ? '今天' : `${parseKey(viewDate).getMonth() + 1}月${parseKey(viewDate).getDate()}日`}的明细</b>
+          <button data-day="1" ${isToday ? 'disabled style="visibility:hidden"' : ''}>后一天 ▶</button>
+        </div>
+        <div class="item-sub" style="margin-top:6px">蛋白质 ${round(t.protein)}/${g.protein} 克 · 热量 ${round(t.kcal)} 千卡 · 运动 ${round(t.exMin)} 分钟 · 步数 ${t.steps ? round(t.steps) : '-'}</div>
+        <h3 style="margin-top:12px">🍽 吃了什么</h3>${foodsHTML}
+        <h3 style="margin-top:12px">🏃 运动</h3>${exHTML}
+      </div>
+
+      ${body.length ? `<div class="card"><h3>📋 身体数据记录</h3>
+        <table class="body-table">
+          <tr><th>日期</th><th>体重kg</th><th>体脂%</th><th>肌肉kg</th><th>骨骼肌%</th><th></th></tr>
+          ${bodyRows}</table></div>` : ''}`;
+  }
+
+  // =====================================================================
+  // 云端同步（私有 GitHub 仓库）
+  // =====================================================================
+  const SYNC_FILES = { data: 'health-data.json', chat: 'chat-history.json' };
+  let syncTimer = null;
+  let syncing = false;
+  let syncAgain = false;
+  let started = false; // 登录后才开始同步
+  const syncOn = () => started && !!(secrets.ghToken && /^[\w.-]+\/[\w.-]+$/.test(secrets.ghRepo || ''));
+
+  function setSyncStatus(state, text) {
+    const el = $('#syncStatus');
+    el.className = 'sync ' + state;
+    el.textContent = { off: '', ing: '☁️…', ok: '☁️✓', err: '☁️✗' }[state] || '';
+    el.title = text || '';
+    const st = $('#syncText');
+    if (st) st.textContent = text || '';
+  }
+
+  function scheduleSync(delay = 1500) {
+    if (!syncOn()) return;
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(syncNow, delay);
+  }
+
+  const b64enc = (str) => {
+    const bytes = new TextEncoder().encode(str);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(bin);
+  };
+  const b64dec = (b64) => {
+    const bin = atob(b64.replace(/\s/g, ''));
+    return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+  };
+
+  async function gh(path, opts = {}) {
+    const res = await fetch(`https://api.github.com/repos/${secrets.ghRepo}/contents/${encodeURIComponent(path)}`, {
+      cache: 'no-store',
+      ...opts,
+      headers: {
+        Authorization: `Bearer ${secrets.ghToken}`,
+        Accept: opts.accept || 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+        ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
+      },
+    });
+    return res;
+  }
+
+  async function ghRead(path) {
+    const res = await gh(path);
+    if (res.status === 404) return { sha: null, json: null };
+    if (!res.ok) throw Object.assign(new Error(`读取失败 HTTP ${res.status}`), { status: res.status });
+    const info = await res.json();
+    let text;
+    if (info.content && info.encoding === 'base64') {
+      text = b64dec(info.content);
+    } else { // 超过 1MB 的文件要用 raw 方式取
+      const raw = await gh(path, { accept: 'application/vnd.github.raw+json' });
+      text = await raw.text();
+    }
+    return { sha: info.sha, json: text ? JSON.parse(text) : null, text };
+  }
+
+  async function ghWrite(path, text, sha) {
+    const res = await gh(path, {
+      method: 'PUT',
+      body: JSON.stringify({ message: `更新 ${path} ${dateKey()} ${timeStr()}`, content: b64enc(text), ...(sha ? { sha } : {}) }),
+    });
+    if (!res.ok) throw Object.assign(new Error(`保存失败 HTTP ${res.status}`), { status: res.status });
+    return (await res.json()).content.sha;
+  }
+
+  const unionById = (a = [], b = []) => {
+    const m = new Map();
+    [...a, ...b].forEach((x) => { if (x && x.id && !deleted[x.id]) m.set(x.id, { ...m.get(x.id), ...x }); });
+    return [...m.values()];
+  };
+
+  function mergeData(remote) {
+    if (!remote) return;
+    Object.assign(deleted, remote.deleted || {});
+    // 个人资料：谁新用谁
+    if ((remote.settingsUpdatedAt || 0) > (meta.settingsUpdatedAt || 0)) {
+      settings = { ...DEFAULT_SETTINGS, ...remote.settings };
+      meta.settingsUpdatedAt = remote.settingsUpdatedAt;
+    }
+    // 每天的记录：按 id 合并
+    const allKeys = new Set([...Object.keys(days), ...Object.keys(remote.days || {})]);
+    allKeys.forEach((k) => {
+      const l = days[k] || emptyDay();
+      const r = (remote.days || {})[k] || emptyDay();
+      const steps = Math.max(num(l.steps), num(r.steps)) || null;
+      const timeSort = (a, b) => (a.time || '').localeCompare(b.time || '');
+      days[k] = {
+        foods: unionById(l.foods, r.foods).sort(timeSort),
+        exercises: unionById(l.exercises, r.exercises).sort(timeSort),
+        steps,
+      };
+    });
+    // 身体数据：按 id 合并，每天只保留最新一条
+    const merged = unionById(body, remote.body);
+    const byDate = {};
+    merged.forEach((b) => { if (!byDate[b.date] || (b.time || '') >= (byDate[b.date].time || '')) byDate[b.date] = b; });
+    body = Object.values(byDate).sort((a, b) => (a.date < b.date ? -1 : 1));
+  }
+
+  function mergeChat(remote) {
+    if (!remote || !Array.isArray(remote.msgs)) return;
+    const local = new Map(msgs.map((m) => [m.id, m]));
+    remote.msgs.forEach((m) => { if (!local.has(m.id)) local.set(m.id, m); });
+    const tsOf = (m) => m.ts || parseInt(String(m.id).slice(0, 8), 36) || 0;
+    msgs = [...local.values()].sort((a, b) => tsOf(a) - tsOf(b)).slice(-MAX_MSGS);
+  }
+
+  const dataPayload = () => JSON.stringify({
+    version: 2, settings, settingsUpdatedAt: meta.settingsUpdatedAt, days, body, deleted,
+  });
+  // 聊天记录上传时去掉图片，省空间
+  const chatPayload = () => JSON.stringify({
+    version: 2,
+    msgs: msgs.map(({ images, image, ...m }) => ({ ...m, imgCount: m.imgCount || (images || []).length || undefined })),
+  });
+
+  async function syncNow() {
+    if (!syncOn()) { setSyncStatus('off'); return; }
+    if (syncing) { syncAgain = true; return; }
+    syncing = true;
+    setSyncStatus('ing', '正在同步…');
+    try {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const [rd, rc] = await Promise.all([ghRead(SYNC_FILES.data), ghRead(SYNC_FILES.chat)]);
+          mergeData(rd.json);
+          mergeChat(rc.json);
+          persistAll();
+          const d = dataPayload(), c = chatPayload();
+          if (d !== rd.text) await ghWrite(SYNC_FILES.data, d, rd.sha);
+          if (c !== rc.text) await ghWrite(SYNC_FILES.chat, c, rc.sha);
+          break;
+        } catch (e) {
+          // 另一台设备刚好也在写：重新拉取合并再试
+          if ((e.status === 409 || e.status === 422) && attempt < 2) continue;
+          throw e;
+        }
+      }
+      setSyncStatus('ok', `已同步 ${timeStr()}`);
+      renderSummary();
+      if (!$('#recordsView').classList.contains('hidden')) renderStats();
+      else if (!busy) renderMessages();
+    } catch (e) {
+      console.error(e);
+      let msg = e.message;
+      if (e.status === 401) msg = 'GitHub 令牌无效或过期';
+      else if (e.status === 403 || e.status === 404) msg = '没有权限访问这个仓库（检查仓库名和令牌权限）';
+      else if (e instanceof TypeError) msg = '网络不通，稍后会自动重试';
+      setSyncStatus('err', `同步失败：${msg}`);
+    } finally {
+      syncing = false;
+      if (syncAgain) { syncAgain = false; scheduleSync(500); }
+    }
+  }
+
+  // =====================================================================
+  // 设置
+  // =====================================================================
+  const dlg = $('#settingsDialog');
+  const form = $('#settingsForm');
+
+  function openSettings() {
+    Object.keys(DEFAULT_SETTINGS).forEach((k) => { if (form.elements[k]) form.elements[k].value = settings[k] ?? ''; });
+    Object.keys(DEFAULT_SECRETS).forEach((k) => { if (form.elements[k]) form.elements[k].value = secrets[k] ?? ''; });
+    $('#syncText').textContent = syncOn() ? ($('#syncStatus').title || '') : '未开启';
+    dlg.showModal();
+  }
+
+  dlg.addEventListener('close', () => {
+    if (dlg.returnValue !== 'save') return;
+    const next = { ...settings };
+    Object.keys(DEFAULT_SETTINGS).forEach((k) => {
+      const el = form.elements[k];
+      if (!el) return;
+      const v = el.value.trim();
+      next[k] = typeof DEFAULT_SETTINGS[k] === 'number' ? (v === '' ? DEFAULT_SETTINGS[k] : num(v)) : (v || (k === 'model' || k === 'baseUrl' ? DEFAULT_SETTINGS[k] : ''));
+    });
+    if (JSON.stringify(next) !== JSON.stringify(settings)) meta.settingsUpdatedAt = Date.now();
+    settings = next;
+    Object.keys(DEFAULT_SECRETS).forEach((k) => { if (form.elements[k]) secrets[k] = form.elements[k].value.trim(); });
+    secrets.ghRepo = secrets.ghRepo.replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/$/, '');
+    persistAll();
+    renderSummary();
+    renderMessages();
+    if (!$('#recordsView').classList.contains('hidden')) renderStats();
+    if (syncOn()) syncNow(); else setSyncStatus('off');
+  });
+
+  $('#syncNowBtn').addEventListener('click', () => {
+    secrets.ghToken = form.elements.ghToken.value.trim();
+    secrets.ghRepo = form.elements.ghRepo.value.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/$/, '');
+    save(KEYS.secrets, secrets);
+    if (!syncOn()) { $('#syncText').textContent = '请先填写令牌和仓库（格式：用户名/仓库名）'; return; }
+    syncNow();
+  });
+
+  $('#exportBtn').addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify({ version: 2, settings, settingsUpdatedAt: meta.settingsUpdatedAt, days, body, deleted, msgs }, null, 1)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `健康小助手备份-${dateKey()}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  });
+  $('#importBtn').addEventListener('click', () => $('#importFile').click());
+  $('#importFile').addEventListener('change', async (ev) => {
+    const f = ev.target.files[0];
+    ev.target.value = '';
+    if (!f) return;
+    try {
+      const data = JSON.parse(await f.text());
+      if (!data || !data.days) throw new Error('格式不对');
+      if (!confirm('导入的记录会和这台设备上的记录合并，确定吗？')) return;
+      mergeData({ ...data, settingsUpdatedAt: data.settingsUpdatedAt || Date.now() });
+      mergeChat(data);
+      changed();
+      dlg.close();
+      renderSummary(); renderMessages();
+      alert('导入成功');
+    } catch (e) {
+      alert('导入失败：' + e.message);
+    }
+  });
+
+  // =====================================================================
+  // 语音
+  // =====================================================================
+  function speak(text) {
+    if (!('speechSynthesis' in window)) return;
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'zh-CN';
+    u.rate = 0.9;
+    speechSynthesis.speak(u);
+  }
+
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (SR) {
+    const mic = $('#micBtn');
+    mic.classList.remove('hidden');
+    let rec = null;
+    mic.addEventListener('click', () => {
+      if (rec) { rec.stop(); return; }
+      rec = new SR();
+      rec.lang = 'zh-CN';
+      rec.interimResults = false;
+      rec.onresult = (ev) => {
+        const t = Array.from(ev.results).map((r) => r[0].transcript).join('');
+        const input = $('#textInput');
+        input.value = (input.value + t).trim();
+        autoGrow();
+      };
+      const stop = () => { rec = null; mic.classList.remove('listening'); };
+      rec.onend = stop;
+      rec.onerror = stop;
+      mic.classList.add('listening');
+      try { rec.start(); } catch { stop(); }
+    });
+  }
+
+  // =====================================================================
+  // 事件
+  // =====================================================================
+  function autoGrow() {
+    const t = $('#textInput');
+    t.style.height = 'auto';
+    t.style.height = t.value ? Math.min(160, t.scrollHeight + 4) + 'px' : '';
+  }
+
+  function switchTab(name) {
+    document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+    const chat = name === 'chat';
+    $('#chatView').classList.toggle('hidden', !chat);
+    $('#composer').classList.toggle('hidden', !chat);
+    $('#summary').classList.toggle('hidden', !chat);
+    $('#recordsView').classList.toggle('hidden', chat);
+    if (chat) scrollBottom(); else { viewDate = dateKey(); renderStats(); $('#recordsView').scrollTop = 0; }
+  }
+
+  document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+  $('#openSettings').addEventListener('click', openSettings);
+  $('#syncStatus').addEventListener('click', () => syncOn() && syncNow());
+  $('#sendBtn').addEventListener('click', () => send());
+  $('#textInput').addEventListener('input', autoGrow);
+  $('#textInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && window.matchMedia('(pointer: fine)').matches) {
+      e.preventDefault();
+      send();
+    }
+  });
+  $('#textInput').addEventListener('paste', (e) => {
+    const files = Array.from(e.clipboardData?.files || []);
+    if (files.length) { e.preventDefault(); addFiles(files); }
+  });
+  $('#fileInput').addEventListener('change', (e) => { addFiles(Array.from(e.target.files)); e.target.value = ''; });
+  $('#preview').addEventListener('click', (e) => {
+    const i = e.target.dataset.rm;
+    if (i != null) { pending.splice(+i, 1); renderPreview(); }
+  });
+  document.querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => send(c.dataset.say)));
+  $('#messages').addEventListener('click', (e) => {
+    const id = e.target.dataset.speak;
+    const m = id && msgs.find((x) => x.id === id);
+    if (m) speak(m.text);
+  });
+  $('#summary').addEventListener('click', () => switchTab('records'));
+
+  const showTip = (e) => {
+    const tip = e.target.dataset?.tip;
+    if (!tip) return;
+    const line = $(`.tip-line[data-tip-for="${CSS.escape(e.target.dataset.chart)}"]`);
+    if (line) { line.textContent = tip; line.classList.add('on'); }
+  };
+  $('#records').addEventListener('mouseover', showTip);
+  $('#records').addEventListener('click', (e) => {
+    showTip(e);
+    const d = e.target.dataset;
+    if (d.range != null) { statRange = +d.range; renderStats(); return; }
+    if (d.day) { viewDate = shiftDate(viewDate, +d.day); renderStats(); return; }
+    const day = days[viewDate];
+    if (d.delFood && day && confirm('删除这条饮食记录？')) {
+      day.foods = day.foods.filter((f) => f.id !== d.delFood); tombstone(d.delFood);
+    } else if (d.delEx && day && confirm('删除这条运动记录？')) {
+      day.exercises = day.exercises.filter((x) => x.id !== d.delEx); tombstone(d.delEx);
+    } else if (d.delBody && confirm('删除这条身体数据？')) {
+      body = body.filter((b) => b.id !== d.delBody); tombstone(d.delBody);
+    } else return;
+    changed();
+    renderStats();
+    renderSummary();
+  });
+
+  // 回到页面时拉一下云端；过了零点刷新今日进度
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { renderSummary(); scheduleSync(300); } });
+  window.addEventListener('online', () => scheduleSync(300));
+  setInterval(() => { renderSummary(); scheduleSync(0); }, 5 * 60 * 1000);
+
+  $('#logoutBtn').addEventListener('click', () => {
+    if (confirm('退出登录？（记录不会删除）')) window.HZ_AUTH.logout();
+  });
+
+  // 启动：先登录
+  window.HZ_AUTH.require().then((payload) => {
+    // 登录配置里如果带了 Key / 同步令牌，自动填上
+    if (payload) {
+      ['apiKey', 'ghToken', 'ghRepo'].forEach((k) => { if (payload[k]) secrets[k] = payload[k]; });
+    }
+    started = true;
+    persistAll();
+    renderSummary();
+    renderMessages();
+    if (syncOn()) syncNow(); else setSyncStatus('off');
+    if (!secrets.apiKey) setTimeout(openSettings, 300);
+  });
+})();

@@ -1,0 +1,4 @@
+tools/secrets.local.json
+backup/
+node_modules/
+.claude/

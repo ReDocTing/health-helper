@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#2f7d4f">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="健康小助手">
+  <meta name="robots" content="noindex, nofollow">
+  <title>健康小助手</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- 登录 -->
+  <div id="loginView" class="login hidden">
+    <form id="loginForm" class="login-box" autocomplete="on">
+      <div class="login-logo">💪</div>
+      <h1>健康小助手</h1>
+      <label>账号
+        <input type="text" name="user" autocomplete="username" autocapitalize="off" required>
+      </label>
+      <label>密码
+        <input type="password" name="pass" autocomplete="current-password" required>
+      </label>
+      <div id="loginError" class="login-error"></div>
+      <button type="submit" class="primary-btn login-btn" id="loginBtn">登 录</button>
+      <p class="hint">登录一次后，这台手机会记住，不用每次都输。</p>
+    </form>
+  </div>
+
+  <div id="app" class="app hidden">
+    <header class="topbar">
+      <div class="title">💪 <span class="title-text">健康小助手</span></div>
+      <nav class="tabs">
+        <button class="tab active" data-tab="chat">💬 问答</button>
+        <button class="tab" data-tab="records">📊 统计</button>
+        <button class="sync off" id="syncStatus" aria-label="同步状态"></button>
+        <button class="icon-btn" id="openSettings" aria-label="设置">⚙️</button>
+      </nav>
+    </header>
+
+    <!-- 今日进度 -->
+    <section class="summary" id="summary" title="点一下看健康统计"></section>
+
+    <!-- 问答区 -->
+    <main id="chatView" class="view">
+      <div id="messages" class="messages"></div>
+    </main>
+
+    <!-- 健康统计区 -->
+    <main id="recordsView" class="view hidden">
+      <div id="records" class="records"></div>
+    </main>
+
+    <!-- 输入区 -->
+    <footer class="composer" id="composer">
+      <div class="chips">
+        <button class="chip" data-say="帮我总结一下今天吃的和运动，还差什么？">📋 今天总结</button>
+        <button class="chip" data-say="帮我看看这一个月的情况，肌肉保持得怎么样？">📈 这个月怎么样</button>
+        <button class="chip" data-say="我下一顿怎么吃能多补点蛋白质？">🥚 怎么补蛋白</button>
+        <button class="chip" data-say="教我一个在家就能做的练腿动作，要安全的。">🦵 教我练腿</button>
+      </div>
+      <div id="preview" class="preview hidden"></div>
+      <div class="input-row">
+        <label class="big-btn photo-btn" aria-label="发图片">
+          📷
+          <input type="file" id="fileInput" accept="image/*" multiple hidden>
+        </label>
+        <textarea id="textInput" rows="1" placeholder="吃了啥、做了啥…"></textarea>
+        <button class="big-btn mic-btn hidden" id="micBtn" aria-label="语音输入">🎤</button>
+        <button class="big-btn send-btn" id="sendBtn">发送</button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- 设置弹窗 -->
+  <dialog id="settingsDialog">
+    <form method="dialog" id="settingsForm" class="settings">
+      <h2>设置（请家人帮忙填写）</h2>
+
+      <fieldset>
+        <legend>DeepSeek 接口</legend>
+        <label>API Key
+          <input type="password" name="apiKey" placeholder="sk-..." autocomplete="off">
+        </label>
+        <p class="hint">Key 只保存在这台设备的浏览器里。建议在 DeepSeek 后台只充少量余额。</p>
+        <label>模型
+          <input type="text" name="model" placeholder="deepseek-flash">
+        </label>
+        <label>接口地址
+          <input type="text" name="baseUrl" placeholder="https://api.deepseek.com">
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend>云端同步（可选，推荐）</legend>
+        <p class="hint" style="margin-top:0">把记录存到你自己的<b>私有</b> GitHub 仓库：换手机、清浏览器都不会丢；电脑上打开同一个网页也能看到同样的数据。</p>
+        <label>GitHub 仓库（用户名/仓库名）
+          <input type="text" name="ghRepo" placeholder="例如：ReDocTing/health-helper-data" autocomplete="off">
+        </label>
+        <label>GitHub 令牌（只给这个仓库 Contents 读写权限）
+          <input type="password" name="ghToken" placeholder="github_pat_..." autocomplete="off">
+        </label>
+        <div class="btn-row" style="margin-top:8px">
+          <button type="button" id="syncNowBtn" class="plain-btn">立即同步</button>
+          <span id="syncText" class="hint" style="align-self:center"></span>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>老人资料</legend>
+        <label>怎么称呼她/他
+          <input type="text" name="nickname" placeholder="例如：奶奶、妈">
+        </label>
+        <div class="row2">
+          <label>性别
+            <select name="sex">
+              <option value="女">女</option>
+              <option value="男">男</option>
+            </select>
+          </label>
+          <label>年龄
+            <input type="number" name="age" min="40" max="110" inputmode="numeric">
+          </label>
+        </div>
+        <div class="row2">
+          <label>身高 (厘米)
+            <input type="number" name="height" min="100" max="220" inputmode="decimal">
+          </label>
+          <label>体重 (公斤)
+            <input type="number" name="weight" min="25" max="200" step="0.1" inputmode="decimal">
+          </label>
+        </div>
+        <label>健康情况（慢病、用药、膝盖不好等）
+          <textarea name="notes" rows="2" placeholder="例如：高血压，吃降压药；膝盖不太好"></textarea>
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend>每日目标</legend>
+        <div class="row2">
+          <label>蛋白质 克/每公斤体重
+            <input type="number" name="proteinPerKg" min="0.8" max="2" step="0.1" inputmode="decimal">
+          </label>
+          <label>每日步数
+            <input type="number" name="stepGoal" min="1000" max="20000" step="500" inputmode="numeric">
+          </label>
+        </div>
+        <div class="row2">
+          <label>每日运动 (分钟)
+            <input type="number" name="exerciseGoal" min="10" max="180" step="5" inputmode="numeric">
+          </label>
+          <label>每周力量训练 (次)
+            <input type="number" name="strengthGoal" min="0" max="7" inputmode="numeric">
+          </label>
+        </div>
+        <p class="hint">老年人维持/增加肌肉一般建议蛋白质 1.2–1.5 克/公斤。有肾病的请按医生的要求填写。</p>
+      </fieldset>
+
+      <fieldset>
+        <legend>数据与账号</legend>
+        <div class="btn-row">
+          <button type="button" id="exportBtn" class="plain-btn">导出备份</button>
+          <button type="button" id="importBtn" class="plain-btn">导入备份</button>
+          <button type="button" id="logoutBtn" class="plain-btn">退出登录</button>
+          <input type="file" id="importFile" accept="application/json" hidden>
+        </div>
+        <p class="hint">没开云端同步时，记录只保存在这台设备上，换手机前请先导出备份。</p>
+      </fieldset>
+
+      <div class="btn-row end">
+        <button value="cancel" class="plain-btn" formnovalidate>取消</button>
+        <button value="save" class="primary-btn" id="saveSettings">保存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="auth.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
