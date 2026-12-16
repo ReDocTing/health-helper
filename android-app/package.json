@@ -1,0 +1,11 @@
+{
+  "name": "dafeiyu-health-app",
+  "private": true,
+  "version": "1.0.0",
+  "description": "大肥鱼健康站 安卓外壳（加载 https://redocting.github.io/health-helper/）",
+  "dependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/cli": "^7.6.11",
+    "@capacitor/core": "^7.6.11"
+  }
+}

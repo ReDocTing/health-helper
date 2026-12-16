@@ -323,3 +323,61 @@ legend { font-weight: 700; padding: 0 0 2px; float: left; width: 100%; }
   .send-btn { padding: 0 14px; }
   .avatar { width: 34px; height: 34px; }
 }
+
+/* ---------- 顶栏（☰ + 标题） ---------- */
+.topbar { border-bottom: 1px solid var(--line); }
+.menu-btn { font-size: 1.35rem; color: var(--text); flex: none; }
+.top-title { flex: 1; min-width: 0; }
+.top-title .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- 左侧栏 ---------- */
+.drawer {
+  position: fixed;
+  top: 0; bottom: 0; left: 0;
+  width: min(82vw, 320px);
+  background: var(--card);
+  border-right: 1px solid var(--line);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 12px;
+  padding-top: max(14px, env(safe-area-inset-top));
+  transform: translateX(-102%);
+  visibility: hidden;
+}
+.drawer.open { transform: none; visibility: visible; }
+.drawer-mask { position: fixed; inset: 0; background: rgba(20, 24, 40, .35); z-index: 25; }
+.drawer-brand { display: flex; align-items: center; gap: 10px; padding: 2px 4px 12px; }
+.drawer-brand .title { font-size: 1.05rem; font-weight: 700; }
+.drawer-section { display: flex; flex-direction: column; gap: 4px; }
+.nav-item {
+  display: flex; align-items: center; gap: 10px;
+  border: none; background: transparent;
+  text-align: left; font-size: 1.02rem;
+  padding: 10px 10px; border-radius: 10px;
+}
+.nav-item span { width: 1.4em; text-align: center; }
+.nav-item.active { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+.drawer-divider { height: 1px; background: var(--line); margin: 12px 2px; }
+.new-chat {
+  border: 1px solid var(--line); background: var(--card);
+  border-radius: 10px; padding: 9px 12px; font-size: .98rem; text-align: left;
+  color: var(--accent); font-weight: 600;
+}
+.conv-list { flex: 1; overflow-y: auto; margin-top: 8px; -webkit-overflow-scrolling: touch; }
+.conv-group { font-size: .74rem; color: var(--muted); padding: 10px 6px 4px; }
+.conv {
+  display: flex; align-items: center; gap: 6px;
+  padding: 8px 6px 8px 10px; border-radius: 10px; cursor: pointer;
+}
+.conv.active { background: var(--accent-soft); }
+.conv-main { flex: 1; min-width: 0; }
+.conv-title { font-size: .95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.conv.active .conv-title { color: var(--accent); font-weight: 600; }
+.conv-time { font-size: .7rem; color: var(--muted); }
+.conv-del { border: none; background: transparent; color: var(--muted); font-size: .85rem; padding: 4px 8px; border-radius: 8px; flex: none; }
+
+/* 字号整体再大一点（手机上看得清） */
+@media (max-width: 420px) {
+  :root { font-size: 19px; }
+}

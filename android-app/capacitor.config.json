@@ -1,0 +1,13 @@
+{
+  "appId": "io.github.redocting.dafeiyu",
+  "appName": "大肥鱼健康站",
+  "webDir": "www",
+  "server": {
+    "url": "https://redocting.github.io/health-helper/",
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#ffffff"
+  }
+}

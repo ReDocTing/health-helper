@@ -10,7 +10,7 @@
   // =====================================================================
   const KEYS = {
     settings: 'hz_settings', secrets: 'hz_secrets', days: 'hz_days', msgs: 'hz_msgs',
-    body: 'hz_body', deleted: 'hz_deleted', meta: 'hz_meta',
+    body: 'hz_body', deleted: 'hz_deleted', meta: 'hz_meta', convs: 'hz_convs',
   };
   // 会同步到云端的个人资料
   const DEFAULT_SETTINGS = {
@@ -29,7 +29,7 @@
   };
   // 只留在本机、永远不上传的
   const DEFAULT_SECRETS = { apiKey: '', ghToken: '', ghRepo: '' };
-  const MAX_MSGS = 400;
+  const MAX_MSGS = 1500;
 
   const load = (k, d) => {
     try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch { return d; }
@@ -56,6 +56,7 @@
   let msgs = load(KEYS.msgs, []);       // [{ id, ts, role, text, images?, time, date, logged?, error? }]
   let body = load(KEYS.body, []);       // [{ id, date, time, weight, bodyFat, muscle, ... }]
   let deleted = load(KEYS.deleted, {}); // { id: 删除时间 } 用于多设备同步时不“复活”已删记录
+  let convs = load(KEYS.convs, []);     // 对话（话题）：[{ id, ch, title, ts, updated }]
   let meta = { settingsUpdatedAt: 0, ...load(KEYS.meta, {}) };
   const num0 = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0; };
   // 资料修正（2026-12-16）：用户 50 岁，之前默认值 70 不对
@@ -68,6 +69,7 @@
   function persistAll() {
     save(KEYS.settings, settings); save(KEYS.secrets, secrets); save(KEYS.days, days);
     save(KEYS.msgs, msgs); save(KEYS.body, body); save(KEYS.deleted, deleted); save(KEYS.meta, meta);
+    save(KEYS.convs, convs);
   }
 
   // 本地数据有变化：保存 + 稍后同步
@@ -248,6 +250,90 @@
   let hopId = null;        // 刚收到的回复，头像跳一下
   const chOf = (m) => m.ch || 'health';
 
+  // ---------------- 对话（话题） ----------------
+  // 以前没有分对话的旧消息，按频道各归成一条“以前的对话”
+  const HEALTH_CONV = 'health-main';
+  function migrateConvs() {
+    let changedAny = false;
+    msgs.forEach((m) => { if (!m.conv && chOf(m) === 'health') { m.conv = HEALTH_CONV; changedAny = true; } });
+    ['daily'].forEach((ch) => {
+      const old = msgs.filter((m) => !m.conv && chOf(m) === ch);
+      if (!old.length) return;
+      const id = 'legacy-' + ch;
+      if (!convs.some((c) => c.id === id)) {
+        convs.push({ id, ch, title: '以前的对话', ts: old[0].ts || Date.now(), updated: old[old.length - 1].ts || Date.now() });
+      }
+      old.forEach((m) => { m.conv = id; });
+      changedAny = true;
+    });
+    return changedAny;
+  }
+  meta.activeConv = meta.activeConv || {};
+  const curConvId = () => {
+    if (channel === 'health') return HEALTH_CONV;
+    const id = meta.activeConv[channel];
+    return id && convs.some((c) => c.id === id && !deleted[c.id]) ? id : null;
+  };
+  const convMsgs = (id) => msgs.filter((m) => m.conv === id);
+  function touchConv(id) { const c = convs.find((x) => x.id === id); if (c) c.updated = Date.now(); }
+  function ensureConv(firstText, imgCount) {
+    if (channel === 'health') return HEALTH_CONV;
+    let id = curConvId();
+    if (id) return id;
+    id = 'c' + uid();
+    const t = (firstText || '').replace(/\s+/g, ' ').trim();
+    convs.push({ id, ch: channel, title: t ? t.slice(0, 18) : (imgCount ? '[图片]' : '新对话'), ts: Date.now(), updated: Date.now() });
+    meta.activeConv[channel] = id;
+    return id;
+  }
+  function newConversation() {
+    channel = 'daily';
+    meta.activeConv.daily = null;   // 第一条消息发出时才真正创建
+    pending = []; renderPreview();
+    persistAll();
+    closeDrawer();
+    switchView('daily');
+  }
+  function openConversation(id) {
+    meta.activeConv.daily = id;
+    persistAll();
+    closeDrawer();
+    switchView('daily');
+  }
+  function deleteConversation(id) {
+    const c = convs.find((x) => x.id === id);
+    if (!c || !confirm(`删除这条对话“${c.title}”？（健康记录不会删除）`)) return;
+    convMsgs(id).forEach((m) => tombstone(m.id));
+    tombstone(id);
+    msgs = msgs.filter((m) => m.conv !== id);
+    convs = convs.filter((x) => x.id !== id);
+    if (meta.activeConv[c.ch] === id) meta.activeConv[c.ch] = null;
+    changed();
+    renderDrawer();
+    if (view === 'daily') switchView('daily');
+  }
+  function renderDrawer() {
+    const list = convs.filter((c) => c.ch === 'daily' && !deleted[c.id]).sort((a, b) => (b.updated || 0) - (a.updated || 0));
+    const cur = view === 'daily' ? meta.activeConv.daily : null;
+    document.querySelectorAll('.nav-item').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
+    const today = parseKey(dateKey()).getTime();
+    const DAY = 86400000;
+    const groupOf = (t) => (t >= today ? '今天' : t >= today - DAY ? '昨天' : t >= today - 6 * DAY ? '最近 7 天' : '更早');
+    let last = '';
+    $('#convList').innerHTML = list.length ? list.map((c) => {
+      const g = groupOf(c.updated || c.ts || 0);
+      const head = g !== last ? `<div class="conv-group">${g}</div>` : '';
+      last = g;
+      const d = new Date(c.updated || c.ts || 0);
+      return `${head}<div class="conv ${c.id === cur ? 'active' : ''}" data-conv="${c.id}">
+        <div class="conv-main"><div class="conv-title">${esc(c.title)}</div>
+        <div class="conv-time">${d.getMonth() + 1}月${d.getDate()}日 ${timeStr(d)}</div></div>
+        <button class="conv-del" data-del-conv="${c.id}" aria-label="删除">✕</button></div>`;
+    }).join('') : '<div class="empty" style="padding:8px 6px">其他问题都可以在这里开新对话问大肥鱼。</div>';
+  }
+  function openDrawer() { renderDrawer(); $('#drawer').classList.add('open'); $('#drawerMask').classList.remove('hidden'); }
+  function closeDrawer() { $('#drawer').classList.remove('open'); $('#drawerMask').classList.add('hidden'); }
+
   function msgHTML(m, showDate) {
     const role = m.role === 'user' ? 'user' : 'bot';
     const imgs = (m.images || (m.image ? [m.image] : [])).map((src) => `<img class="thumb" src="${src}" alt="图片">`).join('');
@@ -273,12 +359,13 @@
     const welcome = msgHTML({
       id: 'welcome', role: 'bot', time: '', images: ['img/dafeiyu.webp'],
       text: channel === 'daily'
-        ? `${n ? n + '，' : ''}您好！这里是大肥鱼的“日常问题”小窗口。\n\n做菜、天气、手机怎么用、出门办事、新闻里看不懂的……什么都可以问大肥鱼。\n拍张照片问也行，大肥鱼帮您看。`
+        ? `${n ? n + '，' : ''}您好！这里可以问大肥鱼任何问题。\n\n做菜、天气、手机怎么用、出门办事、新闻里看不懂的……什么都可以问大肥鱼。\n拍张照片问也行，大肥鱼帮您看。`
         : `${n ? n + '，' : ''}您好！大肥鱼来陪您保持好身体啦。\n\n📷 拍一下饭菜，或者发体脂秤、微信运动的截图\n✍️ 打字或者说话：“中午吃了一碗面、两个鸡蛋”“深蹲3组每组10个”\n💬 吃饭、运动上有什么想问的，也问大肥鱼\n\n大肥鱼帮您算蛋白质够不够、运动够不够，一起把肌肉保住、练起来！`,
     });
     let lastDate = '';
     const today = dateKey();
-    box.innerHTML = welcome + msgs.filter((m) => chOf(m) === channel).map((m) => {
+    const cid = curConvId();
+    box.innerHTML = welcome + (cid ? convMsgs(cid) : []).map((m) => {
       const d = m.date || '';
       const sep = d && d !== lastDate ? (d === today ? '今天' : d === shiftDate(today, -1) ? '昨天' : `${parseKey(d).getMonth() + 1}月${parseKey(d).getDate()}日`) : '';
       lastDate = d || lastDate;
@@ -386,7 +473,7 @@
 
     return `${personaText()}
 
-【这里是“健康问题”频道】
+【这里是“个人健康”频道】
 你懂营养和运动健身。帮用户记录饮食和运动、解答身体健康方面的问题。核心目标是维持住肌肉、最好能增肌（50 岁以后肌肉流失会加快），同时保证安全。
 
 【每日目标】
@@ -427,7 +514,7 @@ ${bodyLines}
    - 记录类消息：先肯定做得好的地方；再说今天进度（蛋白质还差多少克、运动/步数够不够、这周力量训练做了几次）；最后给 1 条具体、马上能做的建议（例如“晚饭加一个鸡蛋和一杯牛奶，大概能补 14 克蛋白质”，或“看电视时做 2 组坐站起立，每组 10 次”）。
    - 收到身体数据时，和之前比较肌肉量/体重的变化，肌肉稳住或增加要大力表扬；下降了要温和地说明原因和办法。
    - 健康问题（如血压、睡眠、膝盖疼、某种食物能不能吃）：用大白话讲清楚，给能做到的建议；拿不准或可能严重的，建议去医院看。数组留空。
-   - 和健康无关的闲聊也可以回答，回答完可以提一句“这类问题也可以去‘日常问题’那边问大肥鱼哦”。
+   - 和健康无关的闲聊也可以回答，回答完可以提一句“这类问题也可以在侧栏里开个新对话问大肥鱼哦”。
 4. 安全第一：提到胸闷胸痛、头晕、摔倒、血压血糖明显异常、突然消瘦等，要提醒及时告诉家人或就医。有肾病等慢病时蛋白质要听医生的。不推荐药物和保健品。力量训练强调扶稳、量力而行、不憋气。
 
 【输出格式】只输出一个 json 对象，不要输出别的内容：
@@ -476,7 +563,7 @@ sticker 是表情 key 或 null；steps 是今天的总步数（数字，没有�
   function dailyPrompt() {
     return `${personaText()}
 
-【这里是“日常问题”频道】
+【这里是“其他问题”对话】
 用户会问各种生活问题：做菜、天气常识、手机和微信怎么用、看病挂号流程、新闻里看不懂的词、出门办事、聊天解闷等。
 - 耐心、准确地回答；不知道或拿不准就老实说，不要编。
 - 需要步骤的，用“1. 2. 3.”编号，每步一行，步骤要具体到点哪里。
@@ -491,8 +578,8 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
 
   const systemPrompt = (ch) => (ch === 'daily' ? dailyPrompt() : healthPrompt());
 
-  function historyMessages(ch, excludeId) {
-    const recent = msgs.filter((m) => !m.error && chOf(m) === ch && m.id !== excludeId).slice(-10);
+  function historyMessages(convId, excludeId) {
+    const recent = msgs.filter((m) => !m.error && m.conv === convId && m.id !== excludeId).slice(-10);
     return recent.map((m) => {
       if (m.role === 'user') {
         const n = (m.images || []).length || m.imgCount || 0;
@@ -505,14 +592,14 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
   // =====================================================================
   // 调用 DeepSeek
   // =====================================================================
-  async function callDeepSeek(userText, images, ch, excludeId) {
+  async function callDeepSeek(userText, images, ch, excludeId, convId) {
     const content = images.length
       ? [{ type: 'text', text: userText || (ch === 'daily' ? '请帮我看看这张图片。' : '请看图片，帮我记录。') }, ...images.map((u) => ({ type: 'image_url', image_url: { url: u } }))]
       : userText;
 
     const baseBody = {
       model: settings.model || 'deepseek-flash',
-      messages: [{ role: 'system', content: systemPrompt(ch) }, ...historyMessages(ch, excludeId), { role: 'user', content }],
+      messages: [{ role: 'system', content: systemPrompt(ch) }, ...historyMessages(convId, excludeId), { role: 'user', content }],
       temperature: 0.6,
       max_tokens: 2000,
     };
@@ -647,7 +734,9 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
     const ch = channel;
     $('#sendBtn').disabled = true;
     const userId = uid();
-    pushMsg({ id: userId, ch, role: 'user', text, time: timeStr(), images: imgs.map((x) => x.thumb), imgCount: imgs.length });
+    const conv = ensureConv(text, imgs.length);
+    touchConv(conv);
+    pushMsg({ id: userId, ch, conv, role: 'user', text, time: timeStr(), images: imgs.map((x) => x.thumb), imgCount: imgs.length });
     changed();
     if (textOverride == null) input.value = '';
     autoGrow();
@@ -660,13 +749,14 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
     scrollBottom();
 
     try {
-      const r = await callDeepSeek(text, imgs.map((x) => x.full), ch, userId);
+      const r = await callDeepSeek(text, imgs.map((x) => x.full), ch, userId, conv);
       const logged = applyResult(r);
       hopId = uid();
       const sticker = STICKERS[r.sticker] ? r.sticker : null;
-      pushMsg({ id: hopId, ch, role: 'bot', text: String(r.reply || '好嘞，大肥鱼记下啦。'), time: timeStr(), logged, sticker });
+      pushMsg({ id: hopId, ch, conv, role: 'bot', text: String(r.reply || '好嘞，大肥鱼记下啦。'), time: timeStr(), logged, sticker });
       changed();
       renderSummary();
+      if (view === 'daily') { const c = convs.find((x) => x.id === conv); if (c) $('#viewTitle').textContent = c.title; }
     } catch (e) {
       console.error(e);
       let tip = '大肥鱼没游过来，网络好像不太好，请稍等一会儿再发一次。';
@@ -675,7 +765,7 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
       else if (e.status === 429) tip = '到饭点了，服务器繁忙，请稍后再试~（大肥鱼扒两口饭就回来，等一分钟再发）';
       else if (e.name === 'AbortError') tip = '大肥鱼好像走神去吃白饭了，请再发一次。';
       const errSticker = e.status === 429 || e.status === 402 ? 'hungry' : null;
-      pushMsg({ id: uid(), ch, role: 'bot', error: true, sticker: errSticker, text: `${tip}\n（给家人看的错误信息：${e.message}）`, time: timeStr() });
+      pushMsg({ id: uid(), ch, conv, role: 'bot', error: true, sticker: errSticker, text: `${tip}\n（给家人看的错误信息：${e.message}）`, time: timeStr() });
       changed();
     } finally {
       busy = false;
@@ -1081,8 +1171,9 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
 
   function mergeChat(remote) {
     if (!remote || !Array.isArray(remote.msgs)) return;
-    const local = new Map(msgs.map((m) => [m.id, m]));
-    remote.msgs.forEach((m) => { if (!local.has(m.id)) local.set(m.id, m); });
+    if (Array.isArray(remote.convs)) convs = unionById(convs, remote.convs);
+    const local = new Map(msgs.filter((m) => !deleted[m.id]).map((m) => [m.id, m]));
+    remote.msgs.forEach((m) => { if (!local.has(m.id) && !deleted[m.id]) local.set(m.id, m); });
     const tsOf = (m) => m.ts || parseInt(String(m.id).slice(0, 8), 36) || 0;
     msgs = [...local.values()].sort((a, b) => tsOf(a) - tsOf(b)).slice(-MAX_MSGS);
   }
@@ -1092,7 +1183,8 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
   });
   // 聊天记录上传时去掉图片，省空间
   const chatPayload = () => JSON.stringify({
-    version: 2,
+    version: 3,
+    convs,
     msgs: msgs.map(({ images, image, ...m }) => ({ ...m, imgCount: m.imgCount || (images || []).length || undefined })),
   });
 
@@ -1241,21 +1333,38 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
     t.style.height = t.value ? Math.min(160, t.scrollHeight + 4) + 'px' : '';
   }
 
-  function switchTab(name) {
-    document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+  // 视图：health=个人健康（固定一条记录对话）、records=统计、daily=其他问题的某个话题
+  let view = 'health';
+  function switchView(name) {
+    view = name;
     const chat = name !== 'records';
     if (chat && name !== channel) { channel = name; pending = []; renderPreview(); }
     $('#chatView').classList.toggle('hidden', !chat);
     $('#composer').classList.toggle('hidden', !chat);
     $('#summary').classList.toggle('hidden', name !== 'health');
     $('#recordsView').classList.toggle('hidden', chat);
-    document.querySelectorAll('.chips').forEach((c) => c.classList.toggle('hidden', c.dataset.ch !== name));
+    $('#newChatTop').classList.toggle('hidden', name !== 'daily');
+    const conv = convs.find((c) => c.id === meta.activeConv.daily);
+    $('#viewTitle').textContent = name === 'health' ? '个人健康' : name === 'records' ? '统计' : (conv ? conv.title : '新对话');
+    $('#viewSub').textContent = name === 'health' ? '记录饮食和运动，吃好、动好' : name === 'records' ? '蛋白质、运动和身体数据的变化' : '什么都可以问大肥鱼';
     $('#textInput').placeholder = name === 'daily' ? '想问大肥鱼什么？' : '吃了啥、练了啥…';
     document.body.dataset.tab = name;
+    renderDrawer();
     if (chat) renderMessages(); else { viewDate = dateKey(); renderStats(); $('#recordsView').scrollTop = 0; }
   }
+  const switchTab = switchView;
 
-  document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+  $('#menuBtn').addEventListener('click', openDrawer);
+  $('#drawerMask').addEventListener('click', closeDrawer);
+  document.querySelectorAll('.nav-item').forEach((b) => b.addEventListener('click', () => { closeDrawer(); switchView(b.dataset.view); }));
+  $('#newChat').addEventListener('click', newConversation);
+  $('#newChatTop').addEventListener('click', newConversation);
+  $('#convList').addEventListener('click', (e) => {
+    const del = e.target.closest('[data-del-conv]');
+    if (del) { e.stopPropagation(); deleteConversation(del.dataset.delConv); return; }
+    const item = e.target.closest('[data-conv]');
+    if (item) openConversation(item.dataset.conv);
+  });
   $('#openSettings').addEventListener('click', openSettings);
   // 设置按钮已隐藏：连续点 5 下左上角头像（3 秒内）打开设置
   let tapN = 0, tapT = 0;
@@ -1338,7 +1447,8 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
       }
     }
     started = true;
-    switchTab('health');
+    migrateConvs();
+    switchView('health');
     persistAll();
     renderSummary();
     renderMessages();
