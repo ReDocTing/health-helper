@@ -204,22 +204,25 @@
     return parts.length ? '已记下：\n' + parts.join('\n') : '';
   }
 
-  // 表情包（img/stickers/）：key → 什么时候用。AI 回复时挑一个填到 sticker 字段
+  // 表情图（img/stickers/，统一为 B站 Yukyra 的大肥鱼风格，静态图）：key → 什么时候用。AI 回复时挑一个填到 sticker 字段
   const STICKERS = {
-    ciallo: '打招呼、早上好', bounce: '蹦出来打招呼、我来啦', mama: '撒娇喊妈妈、被妈妈照顾时',
-    happy: '超开心、好消息', smile: '微笑、心情好', stamp: '盖章打满分、做得好',
-    cheer: '打call加油、支持你', party: '拉炮庆祝、目标达成、肌肉涨了', rice: '盛饭干饭、记下一顿饭',
-    eat: '埋头扒饭、吃得香', meal: '开饭啦、到饭点', noodle: '嗦面、吃面条', feast: '上硬菜、推荐一道好菜',
-    cook: '下厨炒菜、教做菜', bowl: '端着空碗、饿了、求投喂', think: '认真思考、让我想想',
-    idea: '灵光一闪、有主意了', confused: '满头问号、没听懂', shy: '被夸了害羞', wag: '被戳一下、害羞摇尾巴',
-    thanks: '谢谢你、你真好', heal: '回血治愈、给你打气', nuzzle: '蹭蹭贴贴、安慰', heart: '给你比心、喜欢你',
-    yes: '敬礼收到、遵命', salute: '郑重敬礼、保证完成', oops: '不好意思、尴尬冒汗', huff: '哈！嘴硬不服气（被说只会吃白饭时）',
-    slack: '摸鱼偷懒', tired: '累趴了', yawn: '打哈欠、困了', wake: '赖床、晚安睡觉', snow: '下雪天冷、玩雪、注意保暖',
+    hello: '打招呼、鲸鲸～、早上好',
+    wow: '哇！惊喜、好消息、目标达成、被夸',
+    share: '推荐吃的、你也尝尝',
+    eat: '被投喂、吃东西',
+    fruit: '吃水果、加餐',
+    full: '吃饱了、吃得满足',
+    yummy: '好吃、满足、甜点',
+    drink: '喝水、喝牛奶、提醒补水',
+    rice: '盛饭干饭、记下一顿饭',
+    hungry: '端着空碗、饿了、求投喂',
+    chill: '摸鱼休息、陪你坐坐',
+    poke: '被戳一下、害羞、不好意思',
+    sleepy: '打哈欠、困了、晚安',
+    snow: '天冷下雪、注意保暖',
   };
   const stickerList = () => Object.entries(STICKERS).map(([k, v]) => `${k}=${v}`).join('；');
-  // 手机上只用静态表情（省流量、更简洁）；电脑上用动图
-  const STATIC = matchMedia('(max-width: 768px), (pointer: coarse)').matches;
-  const stickerImg = (k) => (STICKERS[k] ? `<img class="sticker" src="img/stickers/${STATIC ? 'static/' : ''}${k}.webp" alt="" loading="lazy">` : '');
+  const stickerImg = (k) => (STICKERS[k] ? `<img class="sticker" src="img/stickers/${k}.webp" alt="" loading="lazy">` : '');
 
   let channel = 'health'; // 'daily' 日常问题 / 'health' 健康问题
   let hopId = null;        // 刚收到的回复，头像跳一下
@@ -653,7 +656,7 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
       else if (e.status === 402) tip = '大肥鱼没有 Token 吃白饭了（DeepSeek 余额不足），请孩子充一下值。';
       else if (e.status === 429) tip = '到饭点了，服务器繁忙，请稍后再试~（大肥鱼扒两口饭就回来，等一分钟再发）';
       else if (e.name === 'AbortError') tip = '大肥鱼好像走神去吃白饭了，请再发一次。';
-      const errSticker = e.status === 429 || e.status === 402 ? 'bowl' : 'oops';
+      const errSticker = e.status === 429 || e.status === 402 ? 'hungry' : null;
       pushMsg({ id: uid(), ch, role: 'bot', error: true, sticker: errSticker, text: `${tip}\n（给家人看的错误信息：${e.message}）`, time: timeStr() });
       changed();
     } finally {

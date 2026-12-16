@@ -165,7 +165,7 @@ img.whale-full { width: 100%; height: auto; display: block; }
 .msg.error .bubble { background: #fdf3f3; border-color: #f3d4d4; color: #8a2b2b; }
 .msg img.thumb { max-width: 170px; max-height: 220px; border-radius: 12px; margin-bottom: 6px; border: 1px solid var(--line); }
 .msg img.thumb[src^='img/'] { border: none; max-width: 140px; border-radius: 0; }
-.msg img.sticker { width: 112px; height: auto; margin-top: 8px; border-radius: 12px; border: 1px solid var(--line); background: #fff; }
+.msg img.sticker { width: 132px; height: auto; margin-top: 8px; border-radius: 12px; border: 1px solid var(--line); background: #fff; }
 .msg-meta { display: flex; gap: 10px; align-items: center; margin-top: 4px; font-size: .72rem; color: var(--muted); }
 .speak-btn {
   border: 1px solid var(--line);

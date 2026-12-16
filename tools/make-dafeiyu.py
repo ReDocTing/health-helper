@@ -1,20 +1,20 @@
 # 从“大肥鱼”三视图生成网页素材（抠图 + 贴纸描边 + 圆形头像 + 图标）。
-# 原图：大肥鱼/dafeiyu-chibi-character-sheet.png（只在本机，不上传）
+# 原图：大肥鱼/IMG_5343.PNG（三视图，只在本机，不上传）
 # 运行：python tools/make-dafeiyu.py   → 输出到 img/
 import os
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = os.path.join(os.path.dirname(__file__), '..')
-SRC = os.path.join(ROOT, '大肥鱼', 'dafeiyu-chibi-character-sheet.png')
+SRC = os.path.join(ROOT, '大肥鱼', 'IMG_5343.PNG')
 OUT = os.path.join(ROOT, 'img')
 LANCZOS = Image.Resampling.LANCZOS if hasattr(Image, 'Resampling') else Image.LANCZOS
 
-# 三视图里每个角度的大致范围（原图 1448×1086）
+# 三视图里每个角度的大致范围（原图 1290×726：左=侧面，中=正面，右=背面）
 VIEWS = {
-    'front': (40, 0, 545, 625),
-    'side': (545, 0, 960, 625),
-    'back': (960, 0, 1448, 625),
+    'side': (40, 40, 440, 660),
+    'front': (430, 40, 860, 660),
+    'back': (860, 80, 1270, 640),
 }
 
 
@@ -39,17 +39,13 @@ def cutout(img):
 
 
 def sticker(rgba, border=7):
-    """贴纸效果：白色描边 + 淡蓝投影。"""
+    """贴纸效果：白色描边（简约风，不加投影）。"""
     pad = border * 4
     w, h = rgba.size
     canvas = Image.new('RGBA', (w + pad * 2, h + pad * 2), (0, 0, 0, 0))
     a = Image.new('L', canvas.size, 0)
     a.paste(rgba.getchannel('A'), (pad, pad))
     outline = a.filter(ImageFilter.MaxFilter(border * 2 + 1)).filter(ImageFilter.GaussianBlur(1))
-    sh = outline.filter(ImageFilter.GaussianBlur(7)).point(lambda v: int(v * .35))
-    shadow_layer = Image.new('RGBA', canvas.size, (30, 45, 150, 0))
-    shadow_layer.putalpha(sh)
-    canvas.alpha_composite(shadow_layer, (0, 6))
     white = Image.new('RGBA', canvas.size, (255, 255, 255, 0))
     white.putalpha(outline)
     canvas.alpha_composite(white)
@@ -57,18 +53,14 @@ def sticker(rgba, border=7):
     return canvas.crop(canvas.getbbox())
 
 
-def round_bg(size, top=(238, 243, 255), bottom=(190, 207, 255)):
-    """圆形头像背景：上浅下深的海蓝渐变 + 几个小泡泡。"""
+def round_bg(size, top=(238, 241, 255), bottom=(238, 241, 255)):
+    """圆形头像背景：纯浅蓝（简约风）。"""
     grad = np.linspace(0, 1, size)[:, None]
     arr = np.zeros((size, size, 4), np.uint8)
     for i in range(3):
         arr[..., i] = np.broadcast_to((top[i] * (1 - grad) + bottom[i] * grad).astype(np.uint8), (size, size))
     arr[..., 3] = 255
     im = Image.fromarray(arr, 'RGBA')
-    d = ImageDraw.Draw(im)
-    for cx, cy, r in [(.13, .30, .035), (.08, .44, .02), (.88, .22, .03), (.92, .36, .018)]:
-        d.ellipse([(cx - r) * size, (cy - r) * size, (cx + r) * size, (cy + r) * size],
-                  fill=(255, 255, 255, 140), outline=(255, 255, 255, 230), width=max(1, size // 128))
     return im
 
 
@@ -95,7 +87,7 @@ def head_box(cut, frac=0.66):
 
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)
-    sheet = Image.open(SRC)
+    sheet = Image.open(SRC).convert('RGB')
     cuts = {k: cutout(sheet.crop(v)) for k, v in VIEWS.items()}
 
     # 立绘（贴纸风）
