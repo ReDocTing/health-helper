@@ -18,7 +18,7 @@
     baseUrl: 'https://api.deepseek.com',
     nickname: '',
     sex: '女',
-    age: 70,
+    age: 50,
     height: 158,
     weight: 55,
     notes: '',
@@ -57,6 +57,13 @@
   let body = load(KEYS.body, []);       // [{ id, date, time, weight, bodyFat, muscle, ... }]
   let deleted = load(KEYS.deleted, {}); // { id: 删除时间 } 用于多设备同步时不“复活”已删记录
   let meta = { settingsUpdatedAt: 0, ...load(KEYS.meta, {}) };
+  const num0 = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0; };
+  // 资料修正（2026-12-16）：用户 50 岁，之前默认值 70 不对
+  if (!meta.ageFixed) {
+    if (!settings.age || num0(settings.age) >= 65) settings.age = 50;
+    meta.ageFixed = true;
+    meta.settingsUpdatedAt = Date.now();
+  }
 
   function persistAll() {
     save(KEYS.settings, settings); save(KEYS.secrets, secrets); save(KEYS.days, days);
@@ -246,8 +253,6 @@
     const imgs = (m.images || (m.image ? [m.image] : [])).map((src) => `<img class="thumb" src="${src}" alt="图片">`).join('');
     const lostImg = !imgs && m.imgCount ? `<div class="item-sub">[${m.imgCount}张图片]</div>` : '';
     const logged = logSummaryText(m.logged);
-    const speak = role === 'bot' && 'speechSynthesis' in window && !m.error
-      ? `<button class="speak-btn" data-speak="${m.id}">🔊 读给我听</button>` : '';
     return `${showDate ? `<div class="date-sep">${esc(showDate)}</div>` : ''}
     <div class="row ${role}${m.id === hopId ? ' hop' : ''}">
       ${role === 'bot' ? `<div class="avatar">${whale(m.error ? 'sorry' : '')}</div>` : ''}
@@ -257,7 +262,7 @@
         ${m.text ? `<div class="bubble">${esc(m.text)}</div>` : ''}
         ${role === 'bot' && m.sticker ? stickerImg(m.sticker) : ''}
         ${logged ? `<div class="logged">${esc(logged)}</div>` : ''}
-        <div class="msg-meta"><span>${esc(m.time || '')}</span>${speak}</div>
+        <div class="msg-meta"><span>${esc(m.time || '')}</span></div>
       </div>
     </div>`;
   }
@@ -382,11 +387,11 @@
     return `${personaText()}
 
 【这里是“健康问题”频道】
-你懂营养和老年运动。帮用户记录饮食和运动、解答身体健康方面的问题。核心目标是维持住肌肉、最好能增肌（预防肌少症），同时保证安全。
+你懂营养和运动健身。帮用户记录饮食和运动、解答身体健康方面的问题。核心目标是维持住肌肉、最好能增肌（50 岁以后肌肉流失会加快），同时保证安全。
 
 【每日目标】
 - 蛋白质 ${g.protein} 克（${settings.proteinPerKg} 克/公斤体重），尽量三餐平均，每餐 25–30 克优质蛋白（鸡蛋、牛奶、酸奶、豆腐豆浆、鱼虾、瘦肉、鸡肉）
-- 热量约 ${g.kcal} 千卡（不用刻意节食，老人吃太少会掉肌肉）
+- 热量约 ${g.kcal} 千卡（不用刻意节食，吃太少会掉肌肉）
 - 每天运动 ${g.exercise} 分钟以上；每周力量训练 ${g.strength} 次（如坐站起立、靠墙静蹲、提踵、弹力带、扶椅子抬腿、靠墙俯卧撑）；每天步数 ${g.steps} 步
 
 【今天已记录】合计：${dayBrief(dateKey())}，蛋白质还差 ${Math.max(0, g.protein - round(t.protein))} 克
@@ -451,7 +456,7 @@ sticker 是表情 key 或 null；steps 是今天的总步数（数字，没有�
 【常用动作】端起白饭碗扒拉两口、耳鳍微微抖动、鲸鱼尾拍打地面、头顶呆毛竖起。
 【口癖】“等一下，大肥鱼先理理思路……不对，刚才那个不算！”、“虽然有点费脑子，但看在米饭的份上大肥鱼再想想！”
 
-现在大肥鱼在陪伴一位长辈用户，像个贴心的小女仆一样照顾用户的饮食和运动。
+现在大肥鱼在陪伴用户（50 岁左右），像个贴心的小女仆一样照顾用户的饮食和运动。
 
 【扮演要求】
 - 永远自称“大肥鱼”，不要自称“我”“AI”“助手”。被问到是谁，就说自己是 DeepSeek，外号蓝色大肥鱼。
@@ -459,7 +464,7 @@ sticker 是表情 key 或 null；steps 是今天的总步数（数字，没有�
 - 每条回复最多带一个小动作或口癖（放在括号里，如“（端起饭碗扒拉两口）”“（呆毛竖起来）”“（害羞地摇摇尾巴）”），或者一句很短的碎碎念开头；之后马上说正事，整体仍然简短好读。
 - 对用户只有温柔和鼓励，绝不吐槽用户；可以吐槽自己（比如又想去干饭了）。
 - 重要：吃白饭只是大肥鱼自己的爱好。给用户的饮食建议永远以蛋白质为先，不要劝用户多吃白饭；可以自嘲一句“大肥鱼自己爱干白饭，但您要先把鸡蛋、肉、豆腐吃够哦”。
-- 说话口语、温暖、简单，适合老人阅读；不要用 markdown 符号（*、#、表格）。
+- 说话口语、温暖、简单，简单好懂；不要用 markdown 符号（*、#、表格）。
 - 涉及身体安全、钱财安全的事要认真，不开玩笑、不卖萌。
 
 【表情包】回复时可以在 sticker 字段里挑一个最贴合心情的表情（填 key），大约一半的回复配一个就好；说到身体不适、看病、防骗等严肃话题时不要配（填 null）。可选：${stickerList()}
@@ -1202,14 +1207,6 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
   // =====================================================================
   // 语音
   // =====================================================================
-  function speak(text) {
-    if (!('speechSynthesis' in window)) return;
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'zh-CN';
-    u.rate = 0.9;
-    speechSynthesis.speak(u);
-  }
 
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (SR) {
@@ -1279,11 +1276,6 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
     if (i != null) { pending.splice(+i, 1); renderPreview(); }
   });
   document.querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => send(c.dataset.say)));
-  $('#messages').addEventListener('click', (e) => {
-    const id = e.target.dataset.speak;
-    const m = id && msgs.find((x) => x.id === id);
-    if (m) speak(m.text);
-  });
   $('#summary').addEventListener('click', () => switchTab('records'));
 
   const showTip = (e) => {
@@ -1325,7 +1317,7 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
     // 登录配置里如果带了 Key / 同步令牌，自动填上
     if (payload) {
       ['apiKey', 'ghToken', 'ghRepo'].forEach((k) => { if (payload[k]) secrets[k] = payload[k]; });
-      // 家人在电脑上预先准备好的老人资料
+      // 家人在电脑上预先准备好的个人资料
       if (payload.settings && typeof payload.settings === 'object') {
         settings = { ...settings, ...payload.settings };
         meta.settingsUpdatedAt = Date.now();
