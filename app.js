@@ -89,7 +89,7 @@
   // 大肥鱼头像（由三视图经 tools/make-dafeiyu.py 生成）：正面=平时，侧面=思考中，背面=转身去干饭（出错）
   const whale = (mood = '') => `<img class="whale" src="img/avatar${mood ? '-' + mood : ''}.webp" alt="大肥鱼">`;
   $('#brandWhale').innerHTML = whale();
-  $('#loginWhale').innerHTML = '<img class="whale-full" src="img/dafeiyu.webp" alt="大肥鱼">';
+  $('#loginWhale').innerHTML = whale();
   const md = (k) => { const d = parseKey(k); return `${d.getMonth() + 1}/${d.getDate()}`; };
 
   const emptyDay = () => ({ foods: [], exercises: [], steps: null });
@@ -217,7 +217,9 @@
     slack: '摸鱼偷懒', tired: '累趴了', yawn: '打哈欠、困了', wake: '赖床、晚安睡觉', snow: '下雪天冷、玩雪、注意保暖',
   };
   const stickerList = () => Object.entries(STICKERS).map(([k, v]) => `${k}=${v}`).join('；');
-  const stickerImg = (k) => (STICKERS[k] ? `<img class="sticker" src="img/stickers/${k}.webp" alt="" loading="lazy">` : '');
+  // 手机上只用静态表情（省流量、更简洁）；电脑上用动图
+  const STATIC = matchMedia('(max-width: 768px), (pointer: coarse)').matches;
+  const stickerImg = (k) => (STICKERS[k] ? `<img class="sticker" src="img/stickers/${STATIC ? 'static/' : ''}${k}.webp" alt="" loading="lazy">` : '');
 
   let channel = 'health'; // 'daily' 日常问题 / 'health' 健康问题
   let hopId = null;        // 刚收到的回复，头像跳一下
@@ -633,7 +635,7 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
     renderMessages();
 
     $('#messages').insertAdjacentHTML('beforeend',
-      `<div class="row bot typing"><div class="avatar">${whale('think')}</div><div class="msg bot"><div class="bubble">大肥鱼${imgs.length ? '正在看图片' : '正在想（没摸鱼）'}<span class="bubbles"><i></i><i></i><i></i></span></div></div></div>`);
+      `<div class="row bot typing"><div class="avatar">${whale('think')}</div><div class="msg bot"><div class="bubble">大肥鱼${imgs.length ? '正在看图片' : '正在想（没摸鱼）'}<span class="dots"></span></div></div></div>`);
     scrollBottom();
 
     try {
