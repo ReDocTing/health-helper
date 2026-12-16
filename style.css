@@ -526,3 +526,15 @@ legend { font-weight: 800; padding: 0 4px; color: var(--blue-dark); float: left;
 @media (prefers-reduced-motion: reduce) {
   .login-whale, .msg img.thumb, .row.hop .avatar, .typing .avatar img, .bubbles i { animation: none !important; }
 }
+
+/* ---------- 表情包 ---------- */
+.msg img.sticker {
+  width: 128px;
+  height: auto;
+  margin-top: 8px;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: var(--shadow-sm);
+}
+.credit { font-size: .7rem; opacity: .8; }
+.credit a { color: inherit; }

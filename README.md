@@ -74,3 +74,4 @@ python -m http.server 8765
 
 - 网页给出的营养和运动建议仅供参考，不能代替医生。
 - 这是一个静态网页，登录只是"门锁"，用来挡住随便点进来的人；真正的数据保存在私有仓库里，靠令牌保护。
+- 部分大肥鱼表情包来自 B站 [可以叫我云大人/雾雪](https://space.bilibili.com/103739)（[kiriyuki.com](https://kiriyuki.com)，经 [dsh-nekowhale-stickers](https://github.com/Loping151/dsh-nekowhale-stickers) 整理），仅非商业使用；大肥鱼形象设计源自 ZipZipPipe、上善无形。

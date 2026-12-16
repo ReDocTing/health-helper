@@ -204,6 +204,21 @@
     return parts.length ? '已记下：\n' + parts.join('\n') : '';
   }
 
+  // 表情包（img/stickers/）：key → 什么时候用。AI 回复时挑一个填到 sticker 字段
+  const STICKERS = {
+    ciallo: '打招呼、早上好', bounce: '蹦出来打招呼、我来啦', mama: '撒娇喊妈妈、被妈妈照顾时',
+    happy: '超开心、好消息', smile: '微笑、心情好', stamp: '盖章打满分、做得好',
+    cheer: '打call加油、支持你', party: '拉炮庆祝、目标达成、肌肉涨了', rice: '盛饭干饭、记下一顿饭',
+    eat: '埋头扒饭、吃得香', meal: '开饭啦、到饭点', noodle: '嗦面、吃面条', feast: '上硬菜、推荐一道好菜',
+    cook: '下厨炒菜、教做菜', bowl: '端着空碗、饿了、求投喂', think: '认真思考、让我想想',
+    idea: '灵光一闪、有主意了', confused: '满头问号、没听懂', shy: '被夸了害羞', wag: '被戳一下、害羞摇尾巴',
+    thanks: '谢谢你、你真好', heal: '回血治愈、给你打气', nuzzle: '蹭蹭贴贴、安慰', heart: '给你比心、喜欢你',
+    yes: '敬礼收到、遵命', salute: '郑重敬礼、保证完成', oops: '不好意思、尴尬冒汗', huff: '哈！嘴硬不服气（被说只会吃白饭时）',
+    slack: '摸鱼偷懒', tired: '累趴了', yawn: '打哈欠、困了', wake: '赖床、晚安睡觉', snow: '下雪天冷、玩雪、注意保暖',
+  };
+  const stickerList = () => Object.entries(STICKERS).map(([k, v]) => `${k}=${v}`).join('；');
+  const stickerImg = (k) => (STICKERS[k] ? `<img class="sticker" src="img/stickers/${k}.webp" alt="" loading="lazy">` : '');
+
   let channel = 'health'; // 'daily' 日常问题 / 'health' 健康问题
   let hopId = null;        // 刚收到的回复，头像跳一下
   const chOf = (m) => m.ch || 'health';
@@ -222,6 +237,7 @@
         ${role === 'bot' ? '<div class="who">大肥鱼</div>' : ''}
         ${imgs}${lostImg}
         ${m.text ? `<div class="bubble">${esc(m.text)}</div>` : ''}
+        ${role === 'bot' && m.sticker ? stickerImg(m.sticker) : ''}
         ${logged ? `<div class="logged">${esc(logged)}</div>` : ''}
         <div class="msg-meta"><span>${esc(m.time || '')}</span>${speak}</div>
       </div>
@@ -398,9 +414,10 @@ ${bodyLines}
   "exercises": [{"name": "深蹲", "type": "力量|有氧|平衡拉伸|其他", "sets": 3, "reps": 10, "minutes": 5, "distance": null, "kcal": 25}, {"name": "快走", "type": "有氧", "sets": null, "reps": null, "minutes": 20, "distance": 1.5, "kcal": 70}],
   "steps": null,
   "body": null,
-  "remove_ids": []
+  "remove_ids": [],
+  "sticker": "rice"
 }
-steps 是今天的总步数（数字，没有就 null）；body 没有就 null，有就是 {"weight": 56.5, "bodyFat": 27.0, "muscle": 38.4, "skeletalMuscle": 28.0, "skeletalMuscleRate": null, "fatMass": 15.3, "proteinMass": 8.6, "water": 29.8, "boneMass": 2.8, "visceralFat": 8, "bmr": 1165, "bmi": 22.9}，不知道的字段填 null。`;
+sticker 是表情 key 或 null；steps 是今天的总步数（数字，没有就 null）；body 没有就 null，有就是 {"weight": 56.5, "bodyFat": 27.0, "muscle": 38.4, "skeletalMuscle": 28.0, "skeletalMuscleRate": null, "fatMass": 15.3, "proteinMass": 8.6, "water": 29.8, "boneMass": 2.8, "visceralFat": 8, "bmr": 1165, "bmi": 22.9}，不知道的字段填 null。`;
   }
 
   function personaText() {
@@ -427,6 +444,8 @@ steps 是今天的总步数（数字，没有就 null）；body 没有就 null�
 - 说话口语、温暖、简单，适合老人阅读；不要用 markdown 符号（*、#、表格）。
 - 涉及身体安全、钱财安全的事要认真，不开玩笑、不卖萌。
 
+【表情包】回复时可以在 sticker 字段里挑一个最贴合心情的表情（填 key），大约一半的回复配一个就好；说到身体不适、看病、防骗等严肃话题时不要配（填 null）。可选：${stickerList()}
+
 【${callName()}的资料】性别：${settings.sex}；年龄：${settings.age}岁；身高：${settings.height}厘米；体重：${currentWeight()}公斤；健康情况：${settings.notes || '未填写'}
 【现在时间】${dateKey()} ${timeStr()} 星期${WEEK[new Date().getDay()]}`;
   }
@@ -443,7 +462,7 @@ ${callName()}会问各种生活问题：做菜、天气常识、手机和微信�
 - 如果${callName()}在这里顺口说了吃了什么、做了什么运动、体脂秤数据，也照样帮她记下来（填进下面的数组），并告诉她记好了。今天到目前：${dayBrief(dateKey())}。
 
 【输出格式】只输出一个 json 对象，不要输出别的内容：
-{"reply": "大肥鱼的回复", "foods": [], "exercises": [], "steps": null, "body": null, "remove_ids": []}
+{"reply": "大肥鱼的回复", "foods": [], "exercises": [], "steps": null, "body": null, "remove_ids": [], "sticker": null}
 foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","protein"}；exercises 格式：{"name","type":"力量|有氧|平衡拉伸|其他","sets","reps","minutes","distance","kcal"}。没有就留空数组。`;
   }
 
@@ -621,7 +640,8 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
       const r = await callDeepSeek(text, imgs.map((x) => x.full), ch, userId);
       const logged = applyResult(r);
       hopId = uid();
-      pushMsg({ id: hopId, ch, role: 'bot', text: String(r.reply || '好嘞，大肥鱼记下啦。'), time: timeStr(), logged });
+      const sticker = STICKERS[r.sticker] ? r.sticker : null;
+      pushMsg({ id: hopId, ch, role: 'bot', text: String(r.reply || '好嘞，大肥鱼记下啦。'), time: timeStr(), logged, sticker });
       changed();
       renderSummary();
     } catch (e) {
@@ -631,7 +651,8 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
       else if (e.status === 402) tip = '大肥鱼没有 Token 吃白饭了（DeepSeek 余额不足），请孩子充一下值。';
       else if (e.status === 429) tip = '到饭点了，服务器繁忙，请稍后再试~（大肥鱼扒两口饭就回来，等一分钟再发）';
       else if (e.name === 'AbortError') tip = '大肥鱼好像走神去吃白饭了，请再发一次。';
-      pushMsg({ id: uid(), ch, role: 'bot', error: true, text: `${tip}\n（给家人看的错误信息：${e.message}）`, time: timeStr() });
+      const errSticker = e.status === 429 || e.status === 402 ? 'bowl' : 'oops';
+      pushMsg({ id: uid(), ch, role: 'bot', error: true, sticker: errSticker, text: `${tip}\n（给家人看的错误信息：${e.message}）`, time: timeStr() });
       changed();
     } finally {
       busy = false;
