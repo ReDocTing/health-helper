@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#2f7d4f">
+  <meta name="theme-color" content="#4d6bfe">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="健康小助手">
+  <meta name="apple-mobile-web-app-title" content="大肥鱼">
   <meta name="robots" content="noindex, nofollow">
-  <title>健康小助手</title>
+  <title>大肥鱼健康站</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon.svg">
@@ -17,8 +17,9 @@
   <!-- 登录 -->
   <div id="loginView" class="login hidden">
     <form id="loginForm" class="login-box" autocomplete="on">
-      <div class="login-logo">💪</div>
-      <h1>健康小助手</h1>
+      <div class="login-whale" id="loginWhale"></div>
+      <h1>大肥鱼健康站</h1>
+      <p class="login-sub">大肥鱼在这儿等妈妈～ 🫧</p>
       <label>账号
         <input type="text" name="user" autocomplete="username" autocapitalize="off" required>
       </label>
@@ -27,20 +28,29 @@
       </label>
       <div id="loginError" class="login-error"></div>
       <button type="submit" class="primary-btn login-btn" id="loginBtn">登 录</button>
-      <p class="hint">登录一次后，这台手机会记住，不用每次都输。</p>
+      <p class="hint">只要登录一次，这台手机就一直记住，以后不用再输。</p>
     </form>
   </div>
 
   <div id="app" class="app hidden">
     <header class="topbar">
-      <div class="title">💪 <span class="title-text">健康小助手</span></div>
-      <nav class="tabs">
-        <button class="tab active" data-tab="chat">💬 问答</button>
-        <button class="tab" data-tab="records">📊 统计</button>
+      <div class="brand">
+        <div class="brand-whale" id="brandWhale"></div>
+        <div>
+          <div class="title">大肥鱼健康站</div>
+          <div class="subtitle">陪妈妈吃好、动好、肌肉不跑掉</div>
+        </div>
+      </div>
+      <div class="top-actions">
         <button class="sync off" id="syncStatus" aria-label="同步状态"></button>
         <button class="icon-btn" id="openSettings" aria-label="设置">⚙️</button>
-      </nav>
+      </div>
     </header>
+    <nav class="tabs" role="tablist">
+      <button class="tab" data-tab="daily">🫧 日常问题</button>
+      <button class="tab active" data-tab="health">💪 健康问题</button>
+      <button class="tab" data-tab="records">📊 统计</button>
+    </nav>
 
     <!-- 今日进度 -->
     <section class="summary" id="summary" title="点一下看健康统计"></section>
@@ -57,7 +67,13 @@
 
     <!-- 输入区 -->
     <footer class="composer" id="composer">
-      <div class="chips">
+      <div class="chips hidden" data-ch="daily">
+        <button class="chip" data-say="今天天气怎么样，出门要注意什么？">🌤 出门注意啥</button>
+        <button class="chip" data-say="教我用微信给孩子发视频通话，一步一步说。">📱 微信视频怎么打</button>
+        <button class="chip" data-say="推荐一道做法简单、蛋白质又多的家常菜。">🍳 今天做什么菜</button>
+        <button class="chip" data-say="陪我聊聊天吧。">☕ 陪我聊聊</button>
+      </div>
+      <div class="chips" data-ch="health">
         <button class="chip" data-say="帮我总结一下今天吃的和运动，还差什么？">📋 今天总结</button>
         <button class="chip" data-say="帮我看看这一个月的情况，肌肉保持得怎么样？">📈 这个月怎么样</button>
         <button class="chip" data-say="我下一顿怎么吃能多补点蛋白质？">🥚 怎么补蛋白</button>
@@ -69,7 +85,7 @@
           📷
           <input type="file" id="fileInput" accept="image/*" multiple hidden>
         </label>
-        <textarea id="textInput" rows="1" placeholder="吃了啥、做了啥…"></textarea>
+        <textarea id="textInput" rows="1" placeholder="吃了啥、练了啥…"></textarea>
         <button class="big-btn mic-btn hidden" id="micBtn" aria-label="语音输入">🎤</button>
         <button class="big-btn send-btn" id="sendBtn">发送</button>
       </div>

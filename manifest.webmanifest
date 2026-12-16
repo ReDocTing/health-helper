@@ -1,9 +1,9 @@
 {
-  "name": "健康小助手",
-  "short_name": "健康小助手",
+  "name": "大肥鱼健康站",
+  "short_name": "大肥鱼",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#f6f4ef",
-  "theme_color": "#2f7d4f",
+  "background_color": "#eef2ff",
+  "theme_color": "#4d6bfe",
   "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
 }

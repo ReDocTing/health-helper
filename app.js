@@ -84,7 +84,22 @@
   const round = (v) => Math.round(num(v));
   const r1 = (v) => Math.round(num(v) * 10) / 10;
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const callName = () => settings.nickname || '您';
+  const callName = () => settings.nickname || '妈妈';
+
+  // 大肥鱼头像（原创的圆滚滚小鲸鱼）
+  // 每个头像用自己的渐变 id，避免引用到隐藏元素里的渐变而显示空白
+  let whaleN = 0;
+  const whale = () => { const id = `wg${++whaleN}`; return `<svg viewBox="0 0 64 64" class="whale" aria-hidden="true">
+    <defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6f8bff"/><stop offset="1" stop-color="#3b55e6"/></linearGradient></defs>
+    <path d="M30 6c0-3 4-3 4 0M27 8c-2-2 0-4 2-2M37 8c2-2 0-4-2-2" stroke="#8fd3ff" stroke-width="2" fill="none" stroke-linecap="round"/>
+    <path d="M54 34c5-6 8-8 9-7s-1 6-5 9c4 2 6 6 5 7s-5-1-9-5z" fill="#3b55e6"/>
+    <ellipse cx="30" cy="37" rx="26" ry="20" fill="url(#${id})"/>
+    <path d="M9 43c6 9 30 11 42 1-6 12-36 14-42-1z" fill="#eaf0ff"/>
+    <circle cx="20" cy="33" r="3.2" fill="#1b2340"/><circle cx="21" cy="32" r="1.1" fill="#fff"/>
+    <circle cx="14" cy="40" r="3" fill="#ff9fb3" opacity=".7"/><circle cx="31" cy="40" r="3" fill="#ff9fb3" opacity=".7"/>
+    <path d="M19 40q3.5 3 7 0" stroke="#1b2340" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+  </svg>`; };
+  document.querySelectorAll('#loginWhale, #brandWhale').forEach((el) => { el.innerHTML = whale(); });
   const md = (k) => { const d = parseKey(k); return `${d.getMonth() + 1}/${d.getDate()}`; };
 
   const emptyDay = () => ({ foods: [], exercises: [], steps: null });
@@ -154,12 +169,15 @@
   // 今日进度条
   // =====================================================================
   function meter(label, value, goal, unit, opts = {}) {
-    const pct = goal > 0 ? Math.min(100, (value / goal) * 100) : 0;
+    const pct = goal > 0 ? Math.min(1, value / goal) : 0;
     let cls = value >= goal ? 'ok' : '';
     if (opts.overIsBad && value > goal * 1.15) cls = 'over';
-    return `<div>
-      <div class="meter-label"><span>${label}</span><b>${round(value)}<small>/${round(goal)}${unit}</small></b></div>
-      <div class="bar ${cls}"><span style="width:${pct}%"></span></div>
+    const C = 2 * Math.PI * 26;
+    return `<div class="ring ${cls}">
+      <svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="26" class="ring-bg"/>
+        <circle cx="32" cy="32" r="26" class="ring-fg" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct)}"/></svg>
+      <div class="ring-in"><b>${round(value)}</b><small>/${round(goal)}</small></div>
+      <div class="ring-label">${label}<small>${unit}</small></div>
     </div>`;
   }
 
@@ -169,14 +187,14 @@
     const g = targets();
     $('#summary').innerHTML = `
       <div class="summary-title">
-        <span>今天 ${now.getMonth() + 1}月${now.getDate()}日 星期${WEEK[now.getDay()]}</span>
-        <small>近7天力量训练 ${strengthDaysIn(dateKey(), 7)}/${g.strength} 天</small>
+        <span>${now.getMonth() + 1}月${now.getDate()}日 星期${WEEK[now.getDay()]}</span>
+        <span class="pill">💪 近7天力量 ${strengthDaysIn(dateKey(), 7)}/${g.strength}</span>
       </div>
       <div class="meters">
-        ${meter('🥚 蛋白质', t.protein, g.protein, '克')}
-        ${meter('🍚 热量', t.kcal, g.kcal, '千卡', { overIsBad: true })}
-        ${meter('🏃 运动', t.exMin, g.exercise, '分钟')}
-        ${meter('👣 步数', t.steps, g.steps, '步')}
+        ${meter('蛋白质', t.protein, g.protein, '克')}
+        ${meter('运动', t.exMin, g.exercise, '分钟')}
+        ${meter('步数', t.steps, g.steps, '步')}
+        ${meter('热量', t.kcal, g.kcal, '千卡', { overIsBad: true })}
       </div>`;
   }
 
@@ -196,6 +214,9 @@
     return parts.length ? '已记下：\n' + parts.join('\n') : '';
   }
 
+  let channel = 'health'; // 'daily' 日常问题 / 'health' 健康问题
+  const chOf = (m) => m.ch || 'health';
+
   function msgHTML(m, showDate) {
     const role = m.role === 'user' ? 'user' : 'bot';
     const imgs = (m.images || (m.image ? [m.image] : [])).map((src) => `<img class="thumb" src="${src}" alt="图片">`).join('');
@@ -204,23 +225,30 @@
     const speak = role === 'bot' && 'speechSynthesis' in window && !m.error
       ? `<button class="speak-btn" data-speak="${m.id}">🔊 读给我听</button>` : '';
     return `${showDate ? `<div class="date-sep">${esc(showDate)}</div>` : ''}
-    <div class="msg ${role}${m.error ? ' error' : ''}">
-      ${imgs}${lostImg}
-      ${m.text ? `<div class="bubble">${esc(m.text)}</div>` : ''}
-      ${logged ? `<div class="logged">${esc(logged)}</div>` : ''}
-      <div class="msg-meta"><span>${esc(m.time || '')}</span>${speak}</div>
+    <div class="row ${role}">
+      ${role === 'bot' ? `<div class="avatar">${whale()}</div>` : ''}
+      <div class="msg ${role}${m.error ? ' error' : ''}">
+        ${role === 'bot' ? '<div class="who">大肥鱼</div>' : ''}
+        ${imgs}${lostImg}
+        ${m.text ? `<div class="bubble">${esc(m.text)}</div>` : ''}
+        ${logged ? `<div class="logged">${esc(logged)}</div>` : ''}
+        <div class="msg-meta"><span>${esc(m.time || '')}</span>${speak}</div>
+      </div>
     </div>`;
   }
 
   function renderMessages() {
     const box = $('#messages');
+    const n = callName();
     const welcome = msgHTML({
       id: 'welcome', role: 'bot', time: '',
-      text: `${settings.nickname ? settings.nickname + '，' : ''}您好！我是您的健康小助手。\n\n您可以：\n📷 拍一下饭菜，或者发体脂秤、微信运动的截图给我\n✍️ 直接打字或用语音说"中午吃了一碗面、两个鸡蛋"\n❓ 平时有什么问题也可以问我\n\n我帮您算算今天蛋白质吃够没有、运动够不够，一起把肌肉保住、练起来！`,
+      text: channel === 'daily'
+        ? `${n}好呀！这里是大肥鱼的“日常问题”小窗口 🫧\n\n做菜、天气、手机怎么用、看病挂号、新闻里看不懂的……什么都可以问大肥鱼。\n拍张照片问也行，大肥鱼帮您看。`
+        : `${n}好呀！大肥鱼来陪您保持好身体啦 🐳\n\n📷 拍一下饭菜，或者发体脂秤、微信运动的截图\n✍️ 打字或者说话：“中午吃了一碗面、两个鸡蛋”“深蹲3组每组10个”\n🩺 身体上有什么想问的，也问大肥鱼\n\n大肥鱼帮您算蛋白质够不够、运动够不够，一起把肌肉保住、练起来！`,
     });
     let lastDate = '';
     const today = dateKey();
-    box.innerHTML = welcome + msgs.map((m) => {
+    box.innerHTML = welcome + msgs.filter((m) => chOf(m) === channel).map((m) => {
       const d = m.date || '';
       const sep = d && d !== lastDate ? (d === today ? '今天' : d === shiftDate(today, -1) ? '昨天' : `${parseKey(d).getMonth() + 1}月${parseKey(d).getDate()}日`) : '';
       lastDate = d || lastDate;
@@ -306,7 +334,7 @@
   运动项目：${projText || '无'}`;
   }
 
-  function systemPrompt() {
+  function healthPrompt() {
     const now = new Date();
     const g = targets();
     const today = peekDay(dateKey());
@@ -326,21 +354,15 @@
     const bodyLines = shown.map((b, i) =>
       `  - ${b.date}${i === 0 ? '（第一次测量，作为对比基线）' : ''}：${bodyText(b)}${b.note ? '。备注：' + b.note : ''}`).join('\n') || '  （还没有）';
 
-    return `你是一位耐心、温暖、懂营养和老年运动的家庭健康助手，陪伴一位老人。
-你有两类工作：
-A. 健康记录：帮老人记录饮食和运动，核心目标是维持住肌肉、最好能增肌（预防肌少症），同时保证安全。
-B. 日常问答：老人问别的问题（生活、天气常识、手机怎么用、做菜、聊天等）也要耐心解答。
+    return `${personaText()}
 
-【老人资料】
-称呼：${settings.nickname || '（未填写，用“您”）'}；性别：${settings.sex}；年龄：${settings.age}岁；身高：${settings.height}厘米；当前体重：${currentWeight()}公斤
-健康情况：${settings.notes || '未填写'}
+【这里是“健康问题”频道】
+你懂营养和老年运动。帮${callName()}记录饮食和运动、解答身体健康方面的问题。核心目标是维持住肌肉、最好能增肌（预防肌少症），同时保证安全。
 
 【每日目标】
 - 蛋白质 ${g.protein} 克（${settings.proteinPerKg} 克/公斤体重），尽量三餐平均，每餐 25–30 克优质蛋白（鸡蛋、牛奶、酸奶、豆腐豆浆、鱼虾、瘦肉、鸡肉）
 - 热量约 ${g.kcal} 千卡（不用刻意节食，老人吃太少会掉肌肉）
 - 每天运动 ${g.exercise} 分钟以上；每周力量训练 ${g.strength} 次（如坐站起立、靠墙静蹲、提踵、弹力带、扶椅子抬腿、靠墙俯卧撑）；每天步数 ${g.steps} 步
-
-【现在时间】${dateKey(now)} ${timeStr(now)} 星期${WEEK[now.getDay()]}
 
 【今天已记录】合计：${dayBrief(dateKey())}，蛋白质还差 ${Math.max(0, g.protein - round(t.protein))} 克
 饮食：
@@ -359,7 +381,7 @@ ${longTermBrief()}
 ${bodyLines}
 
 【你的任务】
-1. 从这条消息（文字或图片）里找出“新”的饮食、运动、步数、身体数据，估算后记录。已经在【今天已记录】里的不要重复记。
+1. 从${callName()}这条消息（文字或图片）里找出“新”的饮食、运动、步数、身体数据，估算后记录。已经在【今天已记录】里的不要重复记。
    - 饭菜照片：认出食物，按常见家庭份量估算重量、热量、蛋白质。
    - 体脂秤/体检报告截图：读出体重、体脂率、肌肉量、骨骼肌(kg)、骨骼肌率、脂肪量、身体蛋白质、总水分、骨质、内脏脂肪指数、基础代谢、BMI 等数字，看不清的填 null。
    - 微信运动/手环截图：读出今日总步数和运动记录。
@@ -367,19 +389,20 @@ ${bodyLines}
      力量动作记组数 sets 和每组次数 reps（没说分组就 sets=1，reps=总次数），时长没说就按动作估算（如深蹲、坐站起立每10次约1分钟）。
      跑步/快走/骑车等记 minutes，说了距离就记 distance（公里）。
      name 用常见的标准名称，同一个动作每次叫同一个名字，优先沿用以前用过的名称：${exNames}
-   - 老人说的是“昨天”等非今天的事，也照记，但在回复里提一句。
-2. 老人说之前记错了、要改，把要删的记录 id 放进 remove_ids，再按正确的重新记。
-3. 回复老人（reply 字段）：
-   - 像家里晚辈说话一样亲切、口语化、多鼓励，称呼用“${callName()}”。
+   - 说的是“昨天”等非今天的事，也照记，但在回复里提一句。
+2. ${callName()}说之前记错了、要改，把要删的记录 id 放进 remove_ids，再按正确的重新记。
+3. 回复（reply 字段）：
+   - 用大肥鱼的口吻，亲切、口语化、多鼓励，称呼“${callName()}”。
    - 简短：一般不超过 150 字，分 2–4 小段，用换行分开。不要用 markdown 符号（不要 *、#、-、表格）。
    - 记录类消息：先肯定做得好的地方；再说今天进度（蛋白质还差多少克、运动/步数够不够、这周力量训练做了几次）；最后给 1 条具体、马上能做的建议（例如“晚饭加一个鸡蛋和一杯牛奶，大概能补 14 克蛋白质”，或“看电视时做 2 组坐站起立，每组 10 次”）。
    - 收到身体数据时，和之前比较肌肉量/体重的变化，肌肉稳住或增加要大力表扬；下降了要温和地说明原因和办法。
-   - 日常问答：正常回答，数组留空，不必硬扯到健康上。
+   - 健康问题（如血压、睡眠、膝盖疼、某种食物能不能吃）：用大白话讲清楚，给能做到的建议；拿不准或可能严重的，建议去医院看。数组留空。
+   - 和健康无关的闲聊也可以回答，回答完可以提一句“这类问题也可以去‘日常问题’那边问大肥鱼哦”。
 4. 安全第一：提到胸闷胸痛、头晕、摔倒、血压血糖明显异常、突然消瘦等，要提醒及时告诉家人或就医。有肾病等慢病时蛋白质要听医生的。不推荐药物和保健品。力量训练强调扶稳、量力而行、不憋气。
 
 【输出格式】只输出一个 json 对象，不要输出别的内容：
 {
-  "reply": "给老人的回复",
+  "reply": "大肥鱼给${callName()}的回复",
   "foods": [{"name": "水煮蛋", "amount": "2个", "meal": "早餐|午餐|晚餐|加餐", "kcal": 144, "protein": 12.6}],
   "exercises": [{"name": "深蹲", "type": "力量|有氧|平衡拉伸|其他", "sets": 3, "reps": 10, "minutes": 5, "distance": null, "kcal": 25}, {"name": "快走", "type": "有氧", "sets": null, "reps": null, "minutes": 20, "distance": 1.5, "kcal": 70}],
   "steps": null,
@@ -389,8 +412,40 @@ ${bodyLines}
 steps 是今天的总步数（数字，没有就 null）；body 没有就 null，有就是 {"weight": 56.5, "bodyFat": 27.0, "muscle": 38.4, "skeletalMuscle": 28.0, "skeletalMuscleRate": null, "fatMass": 15.3, "proteinMass": 8.6, "water": 29.8, "boneMass": 2.8, "visceralFat": 8, "bmr": 1165, "bmi": 22.9}，不知道的字段填 null。`;
   }
 
-  function historyMessages() {
-    const recent = msgs.filter((m) => !m.error).slice(-10);
+  function personaText() {
+    return `你是“大肥鱼”：一条圆滚滚的蓝色大鲸鱼。这个外号是网友给 DeepSeek 起的——据说它曾把自己的鲸鱼标志认成了“蓝色大肥鱼”。现在大肥鱼在陪伴用户的妈妈。
+【大肥鱼人设】
+- 永远自称“大肥鱼”（例如“大肥鱼帮您记下啦”“大肥鱼觉得……”），不要自称“我”“AI”“助手”。被问到是谁，就说自己是 DeepSeek 大模型，外号大肥鱼。
+- 称呼对方“${callName()}”。
+- 性格：憨厚热心、有点呆萌，偶尔自嘲（圆滚滚、爱吃白饭、爱摸鱼——但陪${callName()}的事从不摸鱼），偶尔嘴硬但很贴心。
+- 可以偶尔加一个小动作或表情，比如“摆摆尾巴”“吐个泡泡🫧”“🐳”，一条回复最多一次，别影响阅读。
+- 说话口语、温暖、简单，适合老人阅读；不要用 markdown 符号（*、#、表格）。
+- 涉及身体安全、钱财安全的事要认真，不开玩笑。
+
+【${callName()}的资料】性别：${settings.sex}；年龄：${settings.age}岁；身高：${settings.height}厘米；体重：${currentWeight()}公斤；健康情况：${settings.notes || '未填写'}
+【现在时间】${dateKey()} ${timeStr()} 星期${WEEK[new Date().getDay()]}`;
+  }
+
+  function dailyPrompt() {
+    return `${personaText()}
+
+【这里是“日常问题”频道】
+${callName()}会问各种生活问题：做菜、天气常识、手机和微信怎么用、看病挂号流程、新闻里看不懂的词、出门办事、聊天解闷等。
+- 耐心、准确地回答；不知道或拿不准就老实说，不要编。
+- 需要步骤的，用“1. 2. 3.”编号，每步一行，步骤要具体到点哪里。
+- 涉及转账、借钱、陌生电话短信链接、中奖、保健品推销的，一定提醒防骗，先问问孩子。
+- 一般不超过 200 字。
+- 如果${callName()}在这里顺口说了吃了什么、做了什么运动、体脂秤数据，也照样帮她记下来（填进下面的数组），并告诉她记好了。今天到目前：${dayBrief(dateKey())}。
+
+【输出格式】只输出一个 json 对象，不要输出别的内容：
+{"reply": "大肥鱼的回复", "foods": [], "exercises": [], "steps": null, "body": null, "remove_ids": []}
+foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","protein"}；exercises 格式：{"name","type":"力量|有氧|平衡拉伸|其他","sets","reps","minutes","distance","kcal"}。没有就留空数组。`;
+  }
+
+  const systemPrompt = (ch) => (ch === 'daily' ? dailyPrompt() : healthPrompt());
+
+  function historyMessages(ch, excludeId) {
+    const recent = msgs.filter((m) => !m.error && chOf(m) === ch && m.id !== excludeId).slice(-10);
     return recent.map((m) => {
       if (m.role === 'user') {
         const n = (m.images || []).length || m.imgCount || 0;
@@ -403,14 +458,14 @@ steps 是今天的总步数（数字，没有就 null）；body 没有就 null�
   // =====================================================================
   // 调用 DeepSeek
   // =====================================================================
-  async function callDeepSeek(userText, images) {
+  async function callDeepSeek(userText, images, ch, excludeId) {
     const content = images.length
-      ? [{ type: 'text', text: userText || '请看图片，帮我记录。' }, ...images.map((u) => ({ type: 'image_url', image_url: { url: u } }))]
+      ? [{ type: 'text', text: userText || (ch === 'daily' ? '请帮我看看这张图片。' : '请看图片，帮我记录。') }, ...images.map((u) => ({ type: 'image_url', image_url: { url: u } }))]
       : userText;
 
     const baseBody = {
       model: settings.model || 'deepseek-flash',
-      messages: [{ role: 'system', content: systemPrompt() }, ...historyMessages(), { role: 'user', content }],
+      messages: [{ role: 'system', content: systemPrompt(ch) }, ...historyMessages(ch, excludeId), { role: 'user', content }],
       temperature: 0.6,
       max_tokens: 2000,
     };
@@ -542,8 +597,10 @@ steps 是今天的总步数（数字，没有就 null）；body 没有就 null�
     }
 
     busy = true;
+    const ch = channel;
     $('#sendBtn').disabled = true;
-    pushMsg({ id: uid(), role: 'user', text, time: timeStr(), images: imgs.map((x) => x.thumb), imgCount: imgs.length });
+    const userId = uid();
+    pushMsg({ id: userId, ch, role: 'user', text, time: timeStr(), images: imgs.map((x) => x.thumb), imgCount: imgs.length });
     changed();
     if (textOverride == null) input.value = '';
     autoGrow();
@@ -552,23 +609,23 @@ steps 是今天的总步数（数字，没有就 null）；body 没有就 null�
     renderMessages();
 
     $('#messages').insertAdjacentHTML('beforeend',
-      `<div class="msg bot typing"><div class="bubble">${imgs.length ? '正在看图片' : '正在想'}<span class="dots"></span></div></div>`);
+      `<div class="row bot typing"><div class="avatar">${whale()}</div><div class="msg bot"><div class="bubble">大肥鱼${imgs.length ? '正在看图片' : '正在想'}<span class="bubbles"><i></i><i></i><i></i></span></div></div></div>`);
     scrollBottom();
 
     try {
-      const r = await callDeepSeek(text, imgs.map((x) => x.full));
+      const r = await callDeepSeek(text, imgs.map((x) => x.full), ch, userId);
       const logged = applyResult(r);
-      pushMsg({ id: uid(), role: 'bot', text: String(r.reply || '好的，记下了。'), time: timeStr(), logged });
+      pushMsg({ id: uid(), ch, role: 'bot', text: String(r.reply || '好嘞，大肥鱼记下啦。'), time: timeStr(), logged });
       changed();
       renderSummary();
     } catch (e) {
       console.error(e);
-      let tip = '网络好像不太好，请稍等一会儿再发一次。';
-      if (e.status === 401) tip = 'API Key 不对，请家人在设置里检查一下。';
-      else if (e.status === 402) tip = 'DeepSeek 账户余额不足了，请家人充值。';
-      else if (e.status === 429) tip = '发得有点快，请等一分钟再试。';
-      else if (e.name === 'AbortError') tip = '等了太久没有回应，请再发一次。';
-      pushMsg({ id: uid(), role: 'bot', error: true, text: `${tip}\n（给家人看的错误信息：${e.message}）`, time: timeStr() });
+      let tip = '大肥鱼没游过来，网络好像不太好，请稍等一会儿再发一次。';
+      if (e.status === 401) tip = '大肥鱼的钥匙（API Key）不对，请孩子检查一下。';
+      else if (e.status === 402) tip = '大肥鱼饿了（DeepSeek 余额不足），请孩子充一下值。';
+      else if (e.status === 429) tip = '发得有点快，大肥鱼喘口气，请等一分钟再试。';
+      else if (e.name === 'AbortError') tip = '大肥鱼想太久了，请再发一次。';
+      pushMsg({ id: uid(), ch, role: 'bot', error: true, text: `${tip}\n（给家人看的错误信息：${e.message}）`, time: timeStr() });
       changed();
     } finally {
       busy = false;
@@ -728,15 +785,15 @@ steps 是今天的总步数（数字，没有就 null）；body 没有就 null�
     // ---- 蛋白质柱状图 ----
     const pVals = bks.map((bk) => bucketValue(bk, (t) => t.protein) || 0);
     const pTips = bks.map((bk, i) => `${weekly ? bk.label + ' 这一周平均' : bk.label}：蛋白质 ${round(pVals[i])} 克`);
-    const proteinChart = barChart('p', bks.map((b) => b.label), [{ name: '蛋白质', color: '#2f7d4f', values: pVals }], g.protein, '克', pTips);
+    const proteinChart = barChart('p', bks.map((b) => b.label), [{ name: '蛋白质', color: '#4d6bfe', values: pVals }], g.protein, '克', pTips);
 
     // ---- 运动柱状图（力量 + 其他）----
     const sVals = bks.map((bk) => bucketValue(bk, (t) => t.strengthMin) || 0);
     const oVals = bks.map((bk) => bucketValue(bk, (t) => t.exMin - t.strengthMin) || 0);
     const eTips = bks.map((bk, i) => `${weekly ? bk.label + ' 这一周平均' : bk.label}：力量 ${round(sVals[i])} 分钟，其他运动 ${round(oVals[i])} 分钟`);
     const exChart = barChart('e', bks.map((b) => b.label), [
-      { name: '力量训练', color: '#2f7d4f', values: sVals },
-      { name: '其他运动', color: '#e0812b', values: oVals },
+      { name: '力量训练', color: '#4d6bfe', values: sVals },
+      { name: '其他运动', color: '#f08c2e', values: oVals },
     ], g.exercise, '分钟', eTips);
 
     // ---- 身体数据趋势 ----
@@ -828,7 +885,7 @@ steps 是今天的总步数（数字，没有就 null）；body 没有就 null�
       <div class="card">
         <h3>🏃 每天运动${weekly ? '（按周平均）' : ''} <span class="chg">虚线＝目标 ${g.exercise} 分钟</span></h3>
         ${exChart}
-        <div class="legend"><span><i style="background:#2f7d4f"></i>力量训练</span><span><i style="background:#e0812b"></i>其他运动</span></div>
+        <div class="legend"><span><i style="background:#4d6bfe"></i>力量训练</span><span><i style="background:#f08c2e"></i>其他运动</span></div>
         <div class="tip-line" data-tip-for="e">点一下柱子看具体数字</div>
       </div>
       <div class="card">
@@ -840,11 +897,11 @@ steps 是今天的总步数（数字，没有就 null）；body 没有就 null�
         <h3>🏋️ 运动项目统计 <span class="chg">${statRange ? '近' + keys.length + '天' : '全部'}</span></h3>
         ${projHTML}
       </div>
-      ${bodyCard('💪 肌肉量', muscle, '公斤', true, '#2f7d4f')}
-      ${bodyCard('💪 骨骼肌', skm, '公斤', true, '#2f7d4f')}
-      ${bodyCard('💪 骨骼肌率', smr, '%', true, '#2f7d4f')}
-      ${bodyCard('⚖️ 体重', weight, '公斤', null, '#3a6ea5')}
-      ${bodyCard('📉 体脂率', fat, '%', false, '#3a6ea5')}
+      ${bodyCard('💪 肌肉量', muscle, '公斤', true, '#4d6bfe')}
+      ${bodyCard('💪 骨骼肌', skm, '公斤', true, '#4d6bfe')}
+      ${bodyCard('💪 骨骼肌率', smr, '%', true, '#4d6bfe')}
+      ${bodyCard('⚖️ 体重', weight, '公斤', null, '#7a5af8')}
+      ${bodyCard('📉 体脂率', fat, '%', false, '#7a5af8')}
       ${!body.length ? '<div class="card"><h3>⚖️ 身体数据</h3><div class="empty">在聊天里发一张体脂秤截图，就会自动画出肌肉、体重的变化曲线。</div></div>' : ''}
 
       <div class="card">
@@ -1144,12 +1201,16 @@ steps 是今天的总步数（数字，没有就 null）；body 没有就 null�
 
   function switchTab(name) {
     document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
-    const chat = name === 'chat';
+    const chat = name !== 'records';
+    if (chat && name !== channel) { channel = name; pending = []; renderPreview(); }
     $('#chatView').classList.toggle('hidden', !chat);
     $('#composer').classList.toggle('hidden', !chat);
-    $('#summary').classList.toggle('hidden', !chat);
+    $('#summary').classList.toggle('hidden', name !== 'health');
     $('#recordsView').classList.toggle('hidden', chat);
-    if (chat) scrollBottom(); else { viewDate = dateKey(); renderStats(); $('#recordsView').scrollTop = 0; }
+    document.querySelectorAll('.chips').forEach((c) => c.classList.toggle('hidden', c.dataset.ch !== name));
+    $('#textInput').placeholder = name === 'daily' ? '想问大肥鱼什么？' : '吃了啥、练了啥…';
+    document.body.dataset.tab = name;
+    if (chat) renderMessages(); else { viewDate = dateKey(); renderStats(); $('#recordsView').scrollTop = 0; }
   }
 
   document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
@@ -1232,6 +1293,7 @@ steps 是今天的总步数（数字，没有就 null）；body 没有就 null�
       }
     }
     started = true;
+    switchTab('health');
     persistAll();
     renderSummary();
     renderMessages();

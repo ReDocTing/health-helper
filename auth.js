@@ -5,6 +5,7 @@
 window.HZ_AUTH = (() => {
   'use strict';
   const LS_KEY = 'hz_login';
+  const LS_CRED = 'hz_cred'; // 这台设备记住的账号，之后换 Key / 改配置都自动重新登录
   const $ = (s) => document.querySelector(s);
   const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
@@ -34,8 +35,19 @@ window.HZ_AUTH = (() => {
   async function require() {
     const auth = await fetchAuth();
     const saved = localStorage.getItem(LS_KEY);
-    // 已登录过（没网时也放行；改过密码后 salt 变化，需要重新登录）
+    // 已登录过，配置也没变（没网时也放行）
     if (saved && (!auth || saved === auth.salt)) { showApp(); return null; }
+    // 配置更新过（比如换了 Key）：用这台设备记住的账号自动重新登录，不打扰老人
+    let cred = null;
+    try { cred = JSON.parse(localStorage.getItem(LS_CRED)); } catch { /* ignore */ }
+    if (auth && cred && cred.user && cred.pass) {
+      try {
+        const payload = await decrypt(auth, cred.user, cred.pass);
+        localStorage.setItem(LS_KEY, auth.salt);
+        showApp();
+        return payload || {};
+      } catch { /* 密码改过了，才需要重新输入 */ }
+    }
 
     $('#loginView').classList.remove('hidden');
     const form = $('#loginForm');
@@ -53,6 +65,7 @@ window.HZ_AUTH = (() => {
         try {
           const payload = await decrypt(a, form.elements.user.value, form.elements.pass.value);
           localStorage.setItem(LS_KEY, a.salt);
+          localStorage.setItem(LS_CRED, JSON.stringify({ user: form.elements.user.value.trim(), pass: form.elements.pass.value }));
           err.textContent = '';
           showApp();
           resolve(payload || {});
@@ -68,6 +81,7 @@ window.HZ_AUTH = (() => {
 
   function logout() {
     localStorage.removeItem(LS_KEY);
+    localStorage.removeItem(LS_CRED);
     location.reload();
   }
 
