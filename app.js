@@ -1257,6 +1257,14 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
 
   document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
   $('#openSettings').addEventListener('click', openSettings);
+  // 设置按钮已隐藏：连续点 5 下左上角头像（3 秒内）打开设置
+  let tapN = 0, tapT = 0;
+  $('#brandWhale').addEventListener('click', () => {
+    const now = Date.now();
+    tapN = now - tapT < 3000 ? tapN + 1 : 1;
+    tapT = tapN === 1 ? now : tapT;
+    if (tapN >= 5) { tapN = 0; openSettings(); }
+  });
   $('#syncStatus').addEventListener('click', () => syncOn() && syncNow());
   $('#sendBtn').addEventListener('click', () => send());
   $('#textInput').addEventListener('input', autoGrow);

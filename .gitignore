@@ -4,3 +4,10 @@ node_modules/
 .claude/
 大肥鱼/
 .preview/
+android-app/node_modules/
+android-app/android/keystore.properties
+android-app/android/**/build/
+android-app/android/.gradle/
+android-app/android/local.properties
+*.jks
+*.apk
