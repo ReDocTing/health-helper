@@ -59,8 +59,8 @@ img.whale-full { width: 100%; height: auto; display: block; }
   text-align: center;
   box-shadow: 0 20px 60px rgba(20, 30, 120, .35);
 }
-.login-whale { width: 170px; margin: -150px auto -4px; filter: drop-shadow(0 12px 20px rgba(20,30,120,.35)); animation: bob 3s ease-in-out infinite; }
-.login-box { margin-top: 120px; }
+.login-whale { width: 190px; margin: -170px auto -4px; filter: drop-shadow(0 12px 20px rgba(20,30,120,.35)); animation: bob 3s ease-in-out infinite; }
+.login-box { margin-top: 140px; }
 .login-box h1 { margin: 6px 0 0; font-size: 1.5rem; color: var(--blue-deep); letter-spacing: 1px; }
 .login-sub { margin: 2px 0 10px; color: var(--muted); font-size: .9rem; }
 .login-box label { display: block; text-align: left; margin-top: 12px; color: var(--muted); font-size: .9rem; }
@@ -246,7 +246,7 @@ img.whale-full { width: 100%; height: auto; display: block; }
   box-shadow: var(--shadow-sm);
 }
 .msg.error .bubble { background: #fff3f3; color: #9b2c2c; }
-.msg img.thumb[src$='.svg'] { box-shadow: none; max-width: 150px; }
+.msg img.thumb[src^='img/'] { box-shadow: none; max-width: 160px; border-radius: 0; }
 .msg img.thumb {
   max-width: 180px;
   max-height: 220px;
@@ -513,3 +513,16 @@ legend { font-weight: 800; padding: 0 4px; color: var(--blue-dark); float: left;
   .login-whale { width: 150px; margin-top: -130px; }
 }
 #textInput::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- 大肥鱼小动画 ---------- */
+.msg img.thumb[src$='dafeiyu.webp'] { animation: float 3.4s ease-in-out infinite; transform-origin: 50% 100%; }
+.row.hop .avatar { animation: hop .7s cubic-bezier(.3,1.6,.5,1) 1; }
+.typing .avatar img { animation: ponder 1.4s ease-in-out infinite; transform-origin: 50% 80%; }
+.brand-whale img { transition: transform .3s; }
+.brand-whale:hover img, .brand-whale:active img { transform: rotate(-8deg) scale(1.06); }
+@keyframes float { 0%,100% { transform: translateY(0) rotate(-1.5deg); } 50% { transform: translateY(-6px) rotate(1.5deg); } }
+@keyframes hop { 0% { transform: translateY(0) scale(1); } 35% { transform: translateY(-10px) scale(1.08, .95); } 70% { transform: translateY(0) scale(.96, 1.04); } 100% { transform: none; } }
+@keyframes ponder { 0%,100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg) translateY(-1px); } }
+@media (prefers-reduced-motion: reduce) {
+  .login-whale, .msg img.thumb, .row.hop .avatar, .typing .avatar img, .bubbles i { animation: none !important; }
+}

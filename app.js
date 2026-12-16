@@ -86,10 +86,10 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const callName = () => settings.nickname || '妈妈';
 
-  // 大肥鱼头像：Q 版蓝色鲸鱼娘（矢量图由 tools/make-dafeiyu.py 生成）
-  const whale = (mood = '') => `<img class="whale" src="img/avatar${mood ? '-' + mood : ''}.svg" alt="大肥鱼">`;
+  // 大肥鱼头像（由三视图经 tools/make-dafeiyu.py 生成）：正面=平时，侧面=思考中，背面=转身去干饭（出错）
+  const whale = (mood = '') => `<img class="whale" src="img/avatar${mood ? '-' + mood : ''}.webp" alt="大肥鱼">`;
   $('#brandWhale').innerHTML = whale();
-  $('#loginWhale').innerHTML = '<img class="whale-full" src="img/dafeiyu.svg" alt="大肥鱼">';
+  $('#loginWhale').innerHTML = '<img class="whale-full" src="img/dafeiyu.webp" alt="大肥鱼">';
   const md = (k) => { const d = parseKey(k); return `${d.getMonth() + 1}/${d.getDate()}`; };
 
   const emptyDay = () => ({ foods: [], exercises: [], steps: null });
@@ -205,6 +205,7 @@
   }
 
   let channel = 'health'; // 'daily' 日常问题 / 'health' 健康问题
+  let hopId = null;        // 刚收到的回复，头像跳一下
   const chOf = (m) => m.ch || 'health';
 
   function msgHTML(m, showDate) {
@@ -215,7 +216,7 @@
     const speak = role === 'bot' && 'speechSynthesis' in window && !m.error
       ? `<button class="speak-btn" data-speak="${m.id}">🔊 读给我听</button>` : '';
     return `${showDate ? `<div class="date-sep">${esc(showDate)}</div>` : ''}
-    <div class="row ${role}">
+    <div class="row ${role}${m.id === hopId ? ' hop' : ''}">
       ${role === 'bot' ? `<div class="avatar">${whale(m.error ? 'sorry' : '')}</div>` : ''}
       <div class="msg ${role}${m.error ? ' error' : ''}">
         ${role === 'bot' ? '<div class="who">大肥鱼</div>' : ''}
@@ -231,7 +232,7 @@
     const box = $('#messages');
     const n = callName();
     const welcome = msgHTML({
-      id: 'welcome', role: 'bot', time: '', images: ['img/dafeiyu.svg'],
+      id: 'welcome', role: 'bot', time: '', images: ['img/dafeiyu.webp'],
       text: channel === 'daily'
         ? `${n}好呀！这里是大肥鱼的“日常问题”小窗口 🫧\n\n做菜、天气、手机怎么用、看病挂号、新闻里看不懂的……什么都可以问大肥鱼。\n拍张照片问也行，大肥鱼帮您看。`
         : `${n}好呀！大肥鱼来陪您保持好身体啦 🐳\n\n📷 拍一下饭菜，或者发体脂秤、微信运动的截图\n✍️ 打字或者说话：“中午吃了一碗面、两个鸡蛋”“深蹲3组每组10个”\n🩺 身体上有什么想问的，也问大肥鱼\n\n大肥鱼帮您算蛋白质够不够、运动够不够，一起把肌肉保住、练起来！`,
@@ -619,7 +620,8 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
     try {
       const r = await callDeepSeek(text, imgs.map((x) => x.full), ch, userId);
       const logged = applyResult(r);
-      pushMsg({ id: uid(), ch, role: 'bot', text: String(r.reply || '好嘞，大肥鱼记下啦。'), time: timeStr(), logged });
+      hopId = uid();
+      pushMsg({ id: hopId, ch, role: 'bot', text: String(r.reply || '好嘞，大肥鱼记下啦。'), time: timeStr(), logged });
       changed();
       renderSummary();
     } catch (e) {
