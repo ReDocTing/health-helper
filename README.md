@@ -23,35 +23,28 @@ DeepSeek 会帮忙识别、记账，并用大白话回复：今天蛋白质吃�
   电脑上打开同一个网址登录后也能看到同样的数据。
 - 电脑开着的时候：可以改代码维护网页（`git push` 后一两分钟自动更新），或运行 `tools/pull-backup.ps1` 把数据下载到本地备份。
 
-## 第一次设置（家人做）
+## 第一次设置（家人在电脑上做，老人只管登录）
 
-1. 打开网址，用账号密码登录。
-2. 在 ⚙️ 设置里填 **DeepSeek API Key**（在 https://platform.deepseek.com 创建）。建议只充少量余额。
-3. 填老人资料：称呼、年龄、身高、体重、慢病情况（有肾病请按医生要求改蛋白质系数）。
-4. （推荐）开启云端同步：
-   1. 打开 https://github.com/settings/personal-access-tokens/new 创建 **Fine-grained token**
-   2. Repository access 选 **Only select repositories** → 只选 `health-helper-data`
-   3. Permissions → Repository permissions → **Contents: Read and write**
-   4. 有效期按需设置（到期后要重新生成）
-   5. 把令牌和仓库名 `ReDocTing/health-helper-data` 填进设置，点"立即同步"，右上角出现 ☁️✓ 就好了
-
-## 改账号密码 / 让登录后自动填好 Key
+在项目文件夹里运行：
 
 ```powershell
-node tools/make-auth.mjs --user 新账号 --pass 新密码
-git add auth.json; git commit -m "更新登录"; git push
+powershell -ExecutionPolicy Bypass -File tools\set-key.ps1
 ```
 
-改完后所有设备需要重新登录。
+按提示输入：老人的账号、密码、DeepSeek API Key（脚本会先检查 Key 是否有效），以及可选的 GitHub 同步令牌。
+脚本会把这些和 `tools/profile.local.json`（老人资料 + 首次体测基线）一起加密进 `auth.json` 并推送。
+1–2 分钟后网页更新，老人手机上用账号密码登录一次就能直接用，什么都不用填。
 
-如果想让任何设备登录后**自动填好** DeepSeek Key 和同步令牌，先在 `tools/secrets.local.json` 写：
+- 换 Key、改密码、更新资料：改完后重新运行同一个脚本即可（老人需要重新登录一次）。
+- `tools/*.local.json` 已被 `.gitignore` 忽略，不会上传；上传的只有加密后的 `auth.json`，靠账号密码保护。
+- DeepSeek 后台建议只充少量余额。
 
-```json
-{ "apiKey": "sk-...", "ghToken": "github_pat_...", "ghRepo": "ReDocTing/health-helper-data" }
-```
+### 云端同步令牌（可选）
 
-再运行上面的命令。⚠️ 这样 Key 会以加密形式放在公开的 `auth.json` 里，**只靠密码保护**，
-密码太简单的话有被破解的风险。用这个功能请换一个更长的密码。`secrets.local.json` 已被 `.gitignore` 忽略，不会上传。
+1. 打开 https://github.com/settings/personal-access-tokens/new 创建 **Fine-grained token**
+2. Repository access 选 **Only select repositories** → 只选 `health-helper-data`
+3. Permissions → Repository permissions → **Contents: Read and write**
+4. 运行 `set-key.ps1` 时填进去
 
 ## 本地预览
 
@@ -68,7 +61,9 @@ python -m http.server 8765
 | `index.html` / `style.css` | 页面和样式 |
 | `app.js` | 主要逻辑：聊天、调用 DeepSeek、统计图表、云端同步 |
 | `auth.js` / `auth.json` | 登录（账号密码不明文保存） |
-| `tools/make-auth.mjs` | 生成 / 修改登录配置 |
+| `tools/set-key.ps1` | 输入 Key、密码，加密并发布（推荐用这个） |
+| `tools/make-auth.mjs` | 生成登录配置（被 set-key.ps1 调用） |
+| `tools/profile.local.json` | 老人资料和首次体测基线（只在本机） |
 | `tools/pull-backup.ps1` | 把云端数据下载到本地 `backup/` |
 
 ## 说明

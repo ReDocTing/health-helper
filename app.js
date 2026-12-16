@@ -123,6 +123,15 @@
     return t;
   }
 
+  // 身体成分字段（体脂秤报告）
+  const BODY_FIELDS = [
+    ['weight', '体重', 'kg'], ['bodyFat', '体脂率', '%'], ['muscle', '肌肉量', 'kg'],
+    ['skeletalMuscle', '骨骼肌', 'kg'], ['skeletalMuscleRate', '骨骼肌率', '%'],
+    ['fatMass', '脂肪量', 'kg'], ['proteinMass', '身体蛋白质', 'kg'], ['water', '总水分', 'kg'],
+    ['boneMass', '骨质', 'kg'], ['visceralFat', '内脏脂肪指数', ''], ['bmr', '基础代谢', 'kcal'], ['bmi', 'BMI', ''],
+  ];
+  const bodyText = (b, sep = '，') => BODY_FIELDS.filter(([k]) => num(b[k]) > 0).map(([k, n, u]) => `${n}${b[k]}${u}`).join(sep);
+
   // 一条运动的文字描述：深蹲 3组×10次（共30次）· 5分钟 · 2公里
   function exDesc(e) {
     const p = [];
@@ -181,12 +190,7 @@
     (logged.exercises || []).forEach((e) => parts.push(`🏃 ${e.name} ${exDesc(e)}${e.type ? '（' + e.type + '）' : ''}`));
     if (logged.steps) parts.push(`👣 今日步数 ${round(logged.steps)}`);
     if (logged.body) {
-      const b = logged.body, bp = [];
-      if (b.weight) bp.push(`体重${b.weight}公斤`);
-      if (b.bodyFat) bp.push(`体脂${b.bodyFat}%`);
-      if (b.muscle) bp.push(`肌肉${b.muscle}公斤`);
-      if (b.skeletalMuscleRate) bp.push(`骨骼肌率${b.skeletalMuscleRate}%`);
-      parts.push(`⚖️ ${bp.join('，') || '已记录身体数据'}`);
+      parts.push(`⚖️ ${bodyText(logged.body) || '已记录身体数据'}`);
     }
     if (logged.removed) parts.push(`🗑 删除了 ${logged.removed} 条记录`);
     return parts.length ? '已记下：\n' + parts.join('\n') : '';
@@ -317,17 +321,10 @@
     const recent = [];
     for (let i = 1; i <= 7; i++) { const k = shiftDate(dateKey(), -i); if (hasRecord(k)) recent.push(`  - ${k}：${dayBrief(k)}`); }
 
-    const bodyLines = body.slice(-6).map((b) => {
-      const f = [];
-      if (b.weight) f.push(`体重${b.weight}kg`);
-      if (b.bodyFat) f.push(`体脂率${b.bodyFat}%`);
-      if (b.muscle) f.push(`肌肉量${b.muscle}kg`);
-      if (b.skeletalMuscleRate) f.push(`骨骼肌率${b.skeletalMuscleRate}%`);
-      if (b.visceralFat) f.push(`内脏脂肪${b.visceralFat}`);
-      if (b.bmr) f.push(`基础代谢${b.bmr}`);
-      if (b.bmi) f.push(`BMI ${b.bmi}`);
-      return `  - ${b.date}：${f.join('，')}`;
-    }).join('\n') || '  （还没有）';
+    // 第一次测量（基线）+ 最近几次
+    const shown = body.length > 6 ? [body[0], ...body.slice(-5)] : body;
+    const bodyLines = shown.map((b, i) =>
+      `  - ${b.date}${i === 0 ? '（第一次测量，作为对比基线）' : ''}：${bodyText(b)}${b.note ? '。备注：' + b.note : ''}`).join('\n') || '  （还没有）';
 
     return `你是一位耐心、温暖、懂营养和老年运动的家庭健康助手，陪伴一位老人。
 你有两类工作：
@@ -364,7 +361,7 @@ ${bodyLines}
 【你的任务】
 1. 从这条消息（文字或图片）里找出“新”的饮食、运动、步数、身体数据，估算后记录。已经在【今天已记录】里的不要重复记。
    - 饭菜照片：认出食物，按常见家庭份量估算重量、热量、蛋白质。
-   - 体脂秤/体检报告截图：读出体重、体脂率、肌肉量、骨骼肌率、内脏脂肪、基础代谢、BMI 等数字，看不清的填 null。
+   - 体脂秤/体检报告截图：读出体重、体脂率、肌肉量、骨骼肌(kg)、骨骼肌率、脂肪量、身体蛋白质、总水分、骨质、内脏脂肪指数、基础代谢、BMI 等数字，看不清的填 null。
    - 微信运动/手环截图：读出今日总步数和运动记录。
    - 运动要拆成单个动作分别记，例如“深蹲3组每组10次、快走20分钟”记成两条。
      力量动作记组数 sets 和每组次数 reps（没说分组就 sets=1，reps=总次数），时长没说就按动作估算（如深蹲、坐站起立每10次约1分钟）。
@@ -389,7 +386,7 @@ ${bodyLines}
   "body": null,
   "remove_ids": []
 }
-steps 是今天的总步数（数字，没有就 null）；body 没有就 null，有就是 {"weight": 55.2, "bodyFat": 30.1, "muscle": 36.5, "skeletalMuscleRate": 25.3, "visceralFat": 7, "bmr": 1150, "bmi": 22.1}，不知道的字段填 null。`;
+steps 是今天的总步数（数字，没有就 null）；body 没有就 null，有就是 {"weight": 56.5, "bodyFat": 27.0, "muscle": 38.4, "skeletalMuscle": 28.0, "skeletalMuscleRate": null, "fatMass": 15.3, "proteinMass": 8.6, "water": 29.8, "boneMass": 2.8, "visceralFat": 8, "bmr": 1165, "bmi": 22.9}，不知道的字段填 null。`;
   }
 
   function historyMessages() {
@@ -511,7 +508,7 @@ steps 是今天的总步数（数字，没有就 null）；body 没有就 null�
 
     if (r.body && typeof r.body === 'object') {
       const b = {};
-      ['weight', 'bodyFat', 'muscle', 'skeletalMuscleRate', 'visceralFat', 'bmr', 'bmi'].forEach((k) => {
+      BODY_FIELDS.map(([k]) => k).forEach((k) => {
         if (num(r.body[k]) > 0) b[k] = r1(r.body[k]);
       });
       if (Object.keys(b).length) {
@@ -745,7 +742,7 @@ steps 是今天的总步数（数字，没有就 null）；body 没有就 null�
     // ---- 身体数据趋势 ----
     const inRange = body.filter((b) => b.date >= keys[0]);
     const pts = (k) => inRange.filter((b) => num(b[k]) > 0).map((b) => ({ date: b.date, v: num(b[k]) }));
-    const muscle = pts('muscle'), weight = pts('weight'), fat = pts('bodyFat'), smr = pts('skeletalMuscleRate');
+    const muscle = pts('muscle'), weight = pts('weight'), fat = pts('bodyFat'), smr = pts('skeletalMuscleRate'), skm = pts('skeletalMuscle');
     const bodyCard = (title, p, unit, goodUp, color) => p.length ? `
       <div class="card">
         <h3>${title} ${changeText(p, unit, goodUp)}</h3>
@@ -814,7 +811,7 @@ steps 是今天的总步数（数字，没有就 null）；body 没有就 null�
 
     const bodyRows = body.slice().reverse().slice(0, 30).map((b) => `
       <tr><td>${md(b.date)}</td><td>${b.weight ?? '-'}</td><td>${b.bodyFat ?? '-'}</td>
-      <td>${b.muscle ?? '-'}</td><td>${b.skeletalMuscleRate ?? '-'}</td>
+      <td>${b.muscle ?? '-'}</td><td>${b.skeletalMuscle ? b.skeletalMuscle + 'kg' : b.skeletalMuscleRate ? b.skeletalMuscleRate + '%' : '-'}</td>
       <td><button class="del-btn" data-del-body="${b.id}">✕</button></td></tr>`).join('');
 
     $('#records').innerHTML = `
@@ -844,6 +841,7 @@ steps 是今天的总步数（数字，没有就 null）；body 没有就 null�
         ${projHTML}
       </div>
       ${bodyCard('💪 肌肉量', muscle, '公斤', true, '#2f7d4f')}
+      ${bodyCard('💪 骨骼肌', skm, '公斤', true, '#2f7d4f')}
       ${bodyCard('💪 骨骼肌率', smr, '%', true, '#2f7d4f')}
       ${bodyCard('⚖️ 体重', weight, '公斤', null, '#3a6ea5')}
       ${bodyCard('📉 体脂率', fat, '%', false, '#3a6ea5')}
@@ -862,7 +860,7 @@ steps 是今天的总步数（数字，没有就 null）；body 没有就 null�
 
       ${body.length ? `<div class="card"><h3>📋 身体数据记录</h3>
         <table class="body-table">
-          <tr><th>日期</th><th>体重kg</th><th>体脂%</th><th>肌肉kg</th><th>骨骼肌%</th><th></th></tr>
+          <tr><th>日期</th><th>体重kg</th><th>体脂%</th><th>肌肉kg</th><th>骨骼肌</th><th></th></tr>
           ${bodyRows}</table></div>` : ''}`;
   }
 
@@ -1221,6 +1219,17 @@ steps 是今天的总步数（数字，没有就 null）；body 没有就 null�
     // 登录配置里如果带了 Key / 同步令牌，自动填上
     if (payload) {
       ['apiKey', 'ghToken', 'ghRepo'].forEach((k) => { if (payload[k]) secrets[k] = payload[k]; });
+      // 家人在电脑上预先准备好的老人资料
+      if (payload.settings && typeof payload.settings === 'object') {
+        settings = { ...settings, ...payload.settings };
+        meta.settingsUpdatedAt = Date.now();
+      }
+      // 首次体测等基线数据（固定 id，重复登录不会重复添加）
+      if (Array.isArray(payload.body)) {
+        const ids = new Set(body.map((b) => b.id));
+        payload.body.forEach((b) => { if (b && b.id && b.date && !ids.has(b.id) && !deleted[b.id]) body.push(b); });
+        body.sort((a, c) => (a.date < c.date ? -1 : a.date > c.date ? 1 : (a.time || '').localeCompare(c.time || '')));
+      }
     }
     started = true;
     persistAll();

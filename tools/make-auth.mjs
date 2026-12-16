@@ -15,6 +15,10 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((a, v, i, arr) => {
   return a;
 }, []));
 
+// 也可以用环境变量传入（tools/set-key.ps1 就是这么做的，避免 Key 落到磁盘上）
+args.user ||= process.env.HZ_USER;
+args.pass ||= process.env.HZ_PASS;
+
 if (!args.user || !args.pass) {
   console.error('用法: node tools/make-auth.mjs --user 账号 --pass 密码');
   process.exit(1);
@@ -25,8 +29,18 @@ const payload = { ok: true };
 if (existsSync(secretsPath)) {
   const s = JSON.parse(readFileSync(secretsPath, 'utf8'));
   for (const k of ['apiKey', 'ghToken', 'ghRepo']) if (s[k]) payload[k] = s[k];
-  console.log('已包含：', Object.keys(payload).filter((k) => k !== 'ok').join(', ') || '（无）');
 }
+// 老人资料和首次体测基线（tools/profile.local.json，不上传）
+const profilePath = join(here, 'profile.local.json');
+if (existsSync(profilePath)) {
+  const pr = JSON.parse(readFileSync(profilePath, 'utf8'));
+  if (pr.settings) payload.settings = pr.settings;
+  if (Array.isArray(pr.body)) payload.body = pr.body;
+}
+if (process.env.HZ_API_KEY) payload.apiKey = process.env.HZ_API_KEY;
+if (process.env.HZ_GH_TOKEN) payload.ghToken = process.env.HZ_GH_TOKEN;
+if (process.env.HZ_GH_REPO) payload.ghRepo = process.env.HZ_GH_REPO;
+console.log('登录后自动填入：', Object.keys(payload).filter((k) => k !== 'ok').join(', ') || '（无）');
 
 const iter = 300000;
 const salt = crypto.getRandomValues(new Uint8Array(16));
