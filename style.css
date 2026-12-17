@@ -124,22 +124,6 @@ img.whale-full { width: 100%; height: auto; display: block; }
   margin-bottom: 6px;
 }
 .pill { font-size: .75rem; font-weight: 500; color: var(--muted); }
-.meters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
-.ring { position: relative; text-align: center; }
-.ring svg { width: 100%; max-width: 70px; display: block; margin: 0 auto; transform: rotate(-90deg); }
-.ring-bg { fill: none; stroke: #eef0f4; stroke-width: 5; }
-.ring-fg { fill: none; stroke: var(--accent); stroke-width: 5; stroke-linecap: round; }
-.ring.ok .ring-fg { stroke: var(--green); }
-.ring.over .ring-fg { stroke: var(--red); }
-.ring-in {
-  position: absolute; top: 0; left: 50%; transform: translateX(-50%);
-  width: 100%; max-width: 70px; aspect-ratio: 1;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.05;
-}
-.ring-in b { font-size: .92rem; }
-.ring-in small { font-size: .58rem; color: var(--muted); }
-.ring-label { font-size: .76rem; margin-top: 2px; }
-.ring-label small { color: var(--muted); margin-left: 1px; font-size: .64rem; }
 
 /* ---------- 视图 ---------- */
 .view { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; }
@@ -313,7 +297,7 @@ legend { font-weight: 700; padding: 0 0 2px; float: left; width: 100%; }
 /* ---------- 动效：只在电脑上保留一点点；手机和“减少动态效果”时全部关闭 ---------- */
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .tab, .range, .chip, .send-btn { transition: color .15s, background .15s, border-color .15s; }
-  .ring-fg { transition: stroke-dashoffset .5s ease; }
+  .kr-fg { transition: stroke-dashoffset .5s ease; }
 }
 
 @media (max-width: 420px) {
@@ -407,16 +391,31 @@ legend { font-weight: 700; padding: 0 0 2px; float: left; width: 100%; }
 /* 手机打字时收起今日进度，给聊天腾地方 */
 body.typing .summary { display: none; }
 
-/* 热量：摄入（绿）/ 消耗（蓝）/ 推荐 */
-.kcal-row { display: grid; grid-template-columns: auto 1fr 1fr; gap: 10px; align-items: center; margin-top: 8px; }
-.kcal-head { font-size: .76rem; line-height: 1.15; text-align: center; }
-.kcal-head small { display: block; font-size: .6rem; color: var(--muted); }
-.kcal-txt { display: flex; justify-content: space-between; align-items: baseline; gap: 4px; font-size: .74rem; white-space: nowrap; }
-.kcal-txt b { font-size: .9rem; }
-.kcal-txt small { font-size: .62rem; color: var(--muted); }
-.kcal-in .kcal-txt b { color: var(--green); }
-.kcal-out .kcal-txt b { color: var(--accent); }
-.kcal-bar { height: 7px; border-radius: 4px; background: #e6ebff; overflow: hidden; margin-top: 3px; }
-.kcal-bar i { display: block; height: 100%; border-radius: 4px; }
-.kcal-in .kcal-bar i { background: var(--green); }
-.kcal-out .kcal-bar i { background: var(--accent); }
+/* 今日进度：热量圆环（外绿摄入 / 内蓝消耗）+ 三条小进度 */
+.summary > * { max-width: 520px; margin-left: auto; margin-right: auto; }
+.kcal { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; margin: 2px auto 10px; }
+.kc { display: flex; flex-direction: column; align-items: center; line-height: 1.25; }
+.kc-name { font-size: .76rem; color: var(--muted); display: inline-flex; align-items: center; gap: 5px; }
+.kc-name i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.kc.in .kc-name i { background: var(--green); }
+.kc.out .kc-name i { background: var(--accent); }
+.kc b { font-size: 1.35rem; font-weight: 700; margin: 1px 0; }
+.kc small { font-size: .66rem; color: var(--muted); }
+.kr { position: relative; width: 122px; height: 122px; }
+.kr svg { width: 100%; height: 100%; transform: rotate(-90deg); display: block; }
+.kr-bg, .kr-fg { fill: none; stroke-width: 9; }
+.kr-fg { stroke-linecap: round; }
+.kr-bg.in { stroke: #e2f3ea; }
+.kr-bg.out { stroke: #e6ebff; }
+.kr-fg.in { stroke: var(--green); }
+.kr-fg.out { stroke: var(--accent); }
+.kr-in { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.15; }
+.kr-in b { font-size: 1.15rem; }
+.kr-in small { font-size: .6rem; color: var(--muted); }
+.meters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.mt-top { display: flex; justify-content: space-between; align-items: baseline; font-size: .74rem; white-space: nowrap; gap: 4px; }
+.mt-top b { font-size: .84rem; }
+.mt-top small { font-size: .6rem; color: var(--muted); }
+.mt-bar { height: 6px; border-radius: 3px; background: #eef0f4; overflow: hidden; margin-top: 4px; }
+.mt-bar i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+.mt.ok .mt-bar i { background: var(--green); }

@@ -30,7 +30,7 @@
   // 只留在本机、永远不上传的
   const DEFAULT_SECRETS = { apiKey: '', ghToken: '', ghRepo: '' };
   const MAX_MSGS = 3000;
-  const WEB_VERSION = '1.3.1';   // 网页版本号（由 tools/bump-version.mjs 维护）
+  const WEB_VERSION = '1.3.2';   // 网页版本号（由 tools/bump-version.mjs 维护）
   const KEEP_MONTHS = 3;         // 普通话题：最后一次对话后保留 3 个月
 
   const load = (k, d) => {
@@ -177,16 +177,27 @@
   // =====================================================================
   // 今日进度条
   // =====================================================================
-  function meter(label, value, goal, unit, opts = {}) {
-    const pct = goal > 0 ? Math.min(1, value / goal) : 0;
-    let cls = value >= goal ? 'ok' : '';
-    if (opts.overIsBad && value > goal * 1.15) cls = 'over';
-    const C = 2 * Math.PI * 26;
-    return `<div class="ring ${cls}">
-      <svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="26" class="ring-bg"/>
-        <circle cx="32" cy="32" r="26" class="ring-fg" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct)}"/></svg>
-      <div class="ring-in"><b>${round(value)}</b><small>/${round(goal)}</small></div>
-      <div class="ring-label">${label}<small>${unit}</small></div>
+  // 一条小进度：蛋白质 / 运动 / 步数
+  function meter(label, value, goal, unit) {
+    const pct = goal > 0 ? Math.min(100, (value / goal) * 100) : 0;
+    return `<div class="mt ${value >= goal && goal > 0 ? 'ok' : ''}">
+      <div class="mt-top"><span>${label}</span><span><b>${round(value)}</b><small>/${round(goal)}${unit}</small></span></div>
+      <div class="mt-bar"><i style="width:${pct}%"></i></div>
+    </div>`;
+  }
+
+  // 热量圆环：外圈绿 = 摄入 / 推荐摄入，内圈蓝 = 活动消耗 / 推荐消耗
+  function kcalRing(t, g) {
+    const arc = (r, value, goal, cls) => {
+      const C = 2 * Math.PI * r;
+      const pct = goal > 0 ? Math.min(1, value / goal) : 0;
+      return `<circle cx="60" cy="60" r="${r}" class="kr-bg ${cls}"/>
+        <circle cx="60" cy="60" r="${r}" class="kr-fg ${cls}" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct)}"/>`;
+    };
+    const left = round(g.kcal + t.burn - t.kcal);
+    return `<div class="kr">
+      <svg viewBox="0 0 120 120">${arc(52, t.kcal, g.kcal, 'in')}${arc(39, t.burn, g.burn, 'out')}</svg>
+      <div class="kr-in"><small>${left >= 0 ? '还可以吃' : '已多吃'}</small><b>${Math.abs(left)}</b><small>千卡</small></div>
     </div>`;
   }
 
@@ -199,24 +210,16 @@
         <span>${now.getMonth() + 1}月${now.getDate()}日 星期${WEEK[now.getDay()]}</span>
         <span class="pill">💪 近7天力量 ${strengthDaysIn(dateKey(), 7)}/${g.strength}</span>
       </div>
+      <div class="kcal">
+        <div class="kc in"><span class="kc-name"><i></i>摄入</span><b>${round(t.kcal)}</b><small>推荐 ${round(g.kcal)}</small></div>
+        ${kcalRing(t, g)}
+        <div class="kc out"><span class="kc-name"><i></i>消耗</span><b>${round(t.burn)}</b><small>推荐 ${round(g.burn)}</small></div>
+      </div>
       <div class="meters">
         ${meter('蛋白质', t.protein, g.protein, '克')}
-        ${meter('运动', t.exMin, g.exercise, '分钟')}
-        ${meter('步数', t.steps, g.steps, '步')}
-      </div>
-      <div class="kcal-row">
-        <div class="kcal-head">热量<small>千卡</small></div>
-        ${kcalBar('kcal-in', '摄入', t.kcal, g.kcal)}
-        ${kcalBar('kcal-out', '消耗', t.burn, g.burn)}
+        ${meter('运动', t.exMin, g.exercise, '分')}
+        ${meter('步数', t.steps, g.steps, '')}
       </div>`;
-  }
-
-  function kcalBar(cls, label, value, goal) {
-    const pct = goal > 0 ? Math.min(100, (value / goal) * 100) : 0;
-    return `<div class="kcal-item ${cls}">
-      <div class="kcal-txt"><span>${label} <b>${round(value)}</b></span><small>推荐 ${round(goal)}</small></div>
-      <div class="kcal-bar"><i style="width:${pct}%"></i></div>
-    </div>`;
   }
 
   // =====================================================================
