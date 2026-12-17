@@ -30,7 +30,7 @@
   // 只留在本机、永远不上传的
   const DEFAULT_SECRETS = { apiKey: '', ghToken: '', ghRepo: '' };
   const MAX_MSGS = 3000;
-  const WEB_VERSION = '1.1.0';   // 网页版本号（由 tools/bump-version.mjs 维护）
+  const WEB_VERSION = '1.2.0';   // 网页版本号（由 tools/bump-version.mjs 维护）
   const KEEP_MONTHS = 3;         // 普通话题：最后一次对话后保留 3 个月
 
   const load = (k, d) => {
@@ -1393,14 +1393,14 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
       if (manual) { btn.disabled = true; btn.textContent = '正在检查…'; }
       const v = await fetchVersion();
       if (v.web && v.web !== WEB_VERSION) {
-        if (!manual) { btn.textContent = '有新版本，点我更新'; btn.classList.add('has-update'); return; }
+        if (!manual) { btn.textContent = '有新版本，点我更新'; btn.classList.add('has-update'); showBanner('web', v); return; }
         updateTip('正在更新到 ' + v.web + '…');
         persistAll();
         location.replace(location.pathname + '?u=' + Date.now());
         return;
       }
       if (apkVersion && v.apk && apkVersion < v.apk) {
-        if (!manual) { btn.textContent = '有新安装包'; btn.classList.add('has-update'); return; }
+        if (!manual) { btn.textContent = '有新安装包'; btn.classList.add('has-update'); showBanner('apk', v); return; }
         if (confirm(`有新版安装包（App ${v.apk}），现在下载安装吗？\n下载完点开安装即可，记录不会丢失。`)) location.href = v.apkUrl;
         return;
       }
@@ -1412,6 +1412,21 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
     }
   }
   $('#checkUpdate').addEventListener('click', () => checkUpdate(true));
+  // 页面顶部的更新提示条（不用去侧栏里找按钮）
+  function showBanner(kind, v) {
+    const b = $('#updateBanner');
+    b.innerHTML = kind === 'web'
+      ? '<span>大肥鱼有新版本啦</span><button data-up="web">点这里更新</button><button data-up="close" aria-label="关闭">✕</button>'
+      : '<span>有新版 App 安装包</span><button data-up="apk">点这里下载</button><button data-up="close" aria-label="关闭">✕</button>';
+    b.dataset.url = v.apkUrl || '';
+    b.classList.remove('hidden');
+  }
+  $('#updateBanner').addEventListener('click', (e) => {
+    const k = e.target.dataset.up;
+    if (k === 'close') $('#updateBanner').classList.add('hidden');
+    else if (k === 'web') checkUpdate(true);
+    else if (k === 'apk') location.href = $('#updateBanner').dataset.url;
+  });
 
   $('#menuBtn').addEventListener('click', openDrawer);
   $('#drawerMask').addEventListener('click', closeDrawer);

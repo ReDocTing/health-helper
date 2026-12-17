@@ -388,3 +388,18 @@ legend { font-weight: 700; padding: 0 0 2px; float: left; width: 100%; }
 .update-btn.has-update { border-color: var(--accent); color: var(--accent); font-weight: 700; }
 .ver { font-size: .72rem; color: var(--muted); }
 .update-tip { font-size: .8rem; color: var(--muted); padding-top: 6px; }
+
+/* 更新入口放在侧栏顶部；底部留出系统导航栏的位置 */
+.drawer { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+.drawer-ver { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+.drawer-ver .update-btn { padding: 2px 10px; font-size: .78rem; }
+.update-tip { padding: 0 6px 8px; }
+.update-banner {
+  display: flex; align-items: center; gap: 8px;
+  background: var(--accent-soft); color: var(--accent);
+  border-bottom: 1px solid #cdd5ff;
+  padding: 8px 12px; font-size: .9rem;
+}
+.update-banner span { flex: 1; }
+.update-banner button { border: none; background: var(--accent); color: #fff; border-radius: 8px; padding: 4px 12px; font-size: .88rem; }
+.update-banner button[data-up="close"] { background: transparent; color: var(--accent); padding: 4px 6px; }

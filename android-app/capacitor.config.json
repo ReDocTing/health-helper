@@ -8,7 +8,8 @@
   },
   "android": {
     "allowMixedContent": false,
-    "backgroundColor": "#ffffff"
+    "backgroundColor": "#ffffff",
+    "adjustMarginsForEdgeToEdge": "auto"
   },
-  "appendUserAgent": "DafeiyuApp/2"
+  "appendUserAgent": "DafeiyuApp/3"
 }

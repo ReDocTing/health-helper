@@ -12,7 +12,7 @@
   <link rel="icon" href="img/icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
   <link rel="preload" href="img/avatar.webp" as="image">
-  <link rel="stylesheet" href="style.css?v=1.1.0">
+  <link rel="stylesheet" href="style.css?v=1.2.0">
 </head>
 <body>
   <!-- 登录 -->
@@ -39,8 +39,13 @@
     <aside id="drawer" class="drawer" aria-label="侧栏">
       <div class="drawer-brand">
         <div class="brand-whale" id="brandWhale"></div>
-        <div class="title">大肥鱼健康站</div>
+        <div>
+          <div class="title">大肥鱼健康站</div>
+          <div class="drawer-ver"><span class="ver" id="verText"></span>
+            <button class="update-btn" id="checkUpdate">检查更新</button></div>
+        </div>
       </div>
+      <div class="update-tip hidden" id="updateTip"></div>
       <div class="drawer-section">
         <button class="nav-item" data-view="health"><span>💪</span>个人健康</button>
         <button class="nav-item" data-view="records"><span>📊</span>统计</button>
@@ -48,11 +53,6 @@
       <div class="drawer-divider"></div>
       <button class="new-chat" id="newChat">＋ 新对话</button>
       <div id="convList" class="conv-list"></div>
-      <div class="drawer-foot">
-        <button class="update-btn" id="checkUpdate">检查更新</button>
-        <span class="ver" id="verText"></span>
-      </div>
-      <div class="update-tip hidden" id="updateTip"></div>
     </aside>
 
     <header class="topbar">
@@ -72,6 +72,9 @@
     <section class="summary" id="summary" title="点一下看健康统计"></section>
 
     <!-- 问答区 -->
+    <!-- 有新版本时显示在页面顶部 -->
+    <div class="update-banner hidden" id="updateBanner"></div>
+
     <main id="chatView" class="view">
       <div id="messages" class="messages"></div>
     </main>
@@ -199,7 +202,7 @@
     </form>
   </dialog>
 
-  <script src="auth.js?v=1.1.0"></script>
-  <script src="app.js?v=1.1.0"></script>
+  <script src="auth.js?v=1.2.0"></script>
+  <script src="app.js?v=1.2.0"></script>
 </body>
 </html>
