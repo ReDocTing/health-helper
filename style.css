@@ -124,7 +124,7 @@ img.whale-full { width: 100%; height: auto; display: block; }
   margin-bottom: 6px;
 }
 .pill { font-size: .75rem; font-weight: 500; color: var(--muted); }
-.meters { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.meters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
 .ring { position: relative; text-align: center; }
 .ring svg { width: 100%; max-width: 70px; display: block; margin: 0 auto; transform: rotate(-90deg); }
 .ring-bg { fill: none; stroke: #eef0f4; stroke-width: 5; }
@@ -406,3 +406,17 @@ legend { font-weight: 700; padding: 0 0 2px; float: left; width: 100%; }
 
 /* 手机打字时收起今日进度，给聊天腾地方 */
 body.typing .summary { display: none; }
+
+/* 热量：摄入（绿）/ 消耗（蓝）/ 推荐 */
+.kcal-row { display: grid; grid-template-columns: auto 1fr 1fr; gap: 10px; align-items: center; margin-top: 8px; }
+.kcal-head { font-size: .76rem; line-height: 1.15; text-align: center; }
+.kcal-head small { display: block; font-size: .6rem; color: var(--muted); }
+.kcal-txt { display: flex; justify-content: space-between; align-items: baseline; gap: 4px; font-size: .74rem; white-space: nowrap; }
+.kcal-txt b { font-size: .9rem; }
+.kcal-txt small { font-size: .62rem; color: var(--muted); }
+.kcal-in .kcal-txt b { color: var(--green); }
+.kcal-out .kcal-txt b { color: var(--accent); }
+.kcal-bar { height: 7px; border-radius: 4px; background: #e6ebff; overflow: hidden; margin-top: 3px; }
+.kcal-bar i { display: block; height: 100%; border-radius: 4px; }
+.kcal-in .kcal-bar i { background: var(--green); }
+.kcal-out .kcal-bar i { background: var(--accent); }

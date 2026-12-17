@@ -30,7 +30,7 @@
   // 只留在本机、永远不上传的
   const DEFAULT_SECRETS = { apiKey: '', ghToken: '', ghRepo: '' };
   const MAX_MSGS = 3000;
-  const WEB_VERSION = '1.3.0';   // 网页版本号（由 tools/bump-version.mjs 维护）
+  const WEB_VERSION = '1.3.1';   // 网页版本号（由 tools/bump-version.mjs 维护）
   const KEEP_MONTHS = 3;         // 普通话题：最后一次对话后保留 3 个月
 
   const load = (k, d) => {
@@ -120,7 +120,7 @@
   function targets() {
     const w = currentWeight();
     const h = num(settings.height) || 158;
-    const a = num(settings.age) || 70;
+    const a = num(settings.age) || 50;
     const bmr = 10 * w + 6.25 * h - 5 * a + (settings.sex === '男' ? 5 : -161); // Mifflin-St Jeor
     return {
       protein: Math.round(w * (num(settings.proteinPerKg) || 1.2)),
@@ -128,6 +128,8 @@
       exercise: num(settings.exerciseGoal) || 30,
       steps: num(settings.stepGoal) || 6000,
       strength: num(settings.strengthGoal) || 3,
+      // 推荐活动消耗：走够目标步数 + 做够目标运动分钟（中等强度约 4 MET）大概要消耗的热量
+      burn: Math.round((num(settings.stepGoal || 6000) * w * 0.0005 + (num(settings.exerciseGoal) || 30) * 4 * 3.5 * w / 200) / 10) * 10,
     };
   }
 
@@ -140,6 +142,8 @@
       if (e.type === '力量') t.strengthMin += num(e.minutes);
     });
     t.steps = num(day.steps);
+    // 活动消耗（估算）：记下的运动 + 步数（每步约 0.0005 千卡/公斤体重）
+    t.burn = t.exKcal + t.steps * currentWeight() * 0.0005;
     return t;
   }
 
@@ -199,8 +203,20 @@
         ${meter('蛋白质', t.protein, g.protein, '克')}
         ${meter('运动', t.exMin, g.exercise, '分钟')}
         ${meter('步数', t.steps, g.steps, '步')}
-        ${meter('热量', t.kcal, g.kcal, '千卡', { overIsBad: true })}
+      </div>
+      <div class="kcal-row">
+        <div class="kcal-head">热量<small>千卡</small></div>
+        ${kcalBar('kcal-in', '摄入', t.kcal, g.kcal)}
+        ${kcalBar('kcal-out', '消耗', t.burn, g.burn)}
       </div>`;
+  }
+
+  function kcalBar(cls, label, value, goal) {
+    const pct = goal > 0 ? Math.min(100, (value / goal) * 100) : 0;
+    return `<div class="kcal-item ${cls}">
+      <div class="kcal-txt"><span>${label} <b>${round(value)}</b></span><small>推荐 ${round(goal)}</small></div>
+      <div class="kcal-bar"><i style="width:${pct}%"></i></div>
+    </div>`;
   }
 
   // =====================================================================
@@ -446,7 +462,7 @@
   // =====================================================================
   function dayBrief(key) {
     const t = totals(peekDay(key));
-    return `蛋白质${round(t.protein)}克，热量${round(t.kcal)}千卡，运动${round(t.exMin)}分钟（力量${round(t.strengthMin)}分钟），步数${t.steps ? round(t.steps) : '未记录'}`;
+    return `蛋白质${round(t.protein)}克，摄入热量${round(t.kcal)}千卡，活动消耗约${round(t.burn)}千卡，运动${round(t.exMin)}分钟（力量${round(t.strengthMin)}分钟），步数${t.steps ? round(t.steps) : '未记录'}`;
   }
 
   function longTermBrief() {
@@ -495,7 +511,7 @@
 
 【每日目标】
 - 蛋白质 ${g.protein} 克（${settings.proteinPerKg} 克/公斤体重），尽量三餐平均，每餐 25–30 克优质蛋白（鸡蛋、牛奶、酸奶、豆腐豆浆、鱼虾、瘦肉、鸡肉）
-- 热量约 ${g.kcal} 千卡（不用刻意节食，吃太少会掉肌肉）
+- 热量摄入约 ${g.kcal} 千卡（不用刻意节食，吃太少会掉肌肉）；活动消耗（运动 + 走路）建议约 ${g.burn} 千卡
 - 每天运动 ${g.exercise} 分钟以上；每周力量训练 ${g.strength} 次（如坐站起立、靠墙静蹲、提踵、弹力带、扶椅子抬腿、靠墙俯卧撑）；每天步数 ${g.steps} 步
 
 【今天已记录】合计：${dayBrief(dateKey())}，蛋白质还差 ${Math.max(0, g.protein - round(t.protein))} 克
