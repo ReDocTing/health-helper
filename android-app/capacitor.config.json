@@ -9,7 +9,8 @@
   "android": {
     "allowMixedContent": false,
     "backgroundColor": "#ffffff",
-    "adjustMarginsForEdgeToEdge": "auto"
+    "adjustMarginsForEdgeToEdge": "auto",
+    "appendUserAgent": "DafeiyuApp/4"
   },
   "appendUserAgent": "DafeiyuApp/3"
 }

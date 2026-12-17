@@ -63,7 +63,7 @@ img.whale-full { width: 100%; height: auto; display: block; }
 .login-error { min-height: 1.6em; margin-top: 10px; color: var(--red); font-size: .9rem; }
 
 /* ---------- 框架 ---------- */
-.app { display: flex; flex-direction: column; height: 100vh; height: 100dvh; background: var(--bg); }
+.app { display: flex; flex-direction: column; height: 100vh; height: 100dvh; height: var(--app-h, 100dvh); background: var(--bg); }
 
 .topbar {
   display: flex;
@@ -403,3 +403,6 @@ legend { font-weight: 700; padding: 0 0 2px; float: left; width: 100%; }
 .update-banner span { flex: 1; }
 .update-banner button { border: none; background: var(--accent); color: #fff; border-radius: 8px; padding: 4px 12px; font-size: .88rem; }
 .update-banner button[data-up="close"] { background: transparent; color: var(--accent); padding: 4px 6px; }
+
+/* 手机打字时收起今日进度，给聊天腾地方 */
+body.typing .summary { display: none; }

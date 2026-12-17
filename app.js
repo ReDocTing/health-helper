@@ -30,7 +30,7 @@
   // 只留在本机、永远不上传的
   const DEFAULT_SECRETS = { apiKey: '', ghToken: '', ghRepo: '' };
   const MAX_MSGS = 3000;
-  const WEB_VERSION = '1.2.0';   // 网页版本号（由 tools/bump-version.mjs 维护）
+  const WEB_VERSION = '1.3.0';   // 网页版本号（由 tools/bump-version.mjs 维护）
   const KEEP_MONTHS = 3;         // 普通话题：最后一次对话后保留 3 个月
 
   const load = (k, d) => {
@@ -1451,6 +1451,29 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
   $('#syncStatus').addEventListener('click', () => syncOn() && syncNow());
   $('#sendBtn').addEventListener('click', () => send());
   $('#textInput').addEventListener('input', autoGrow);
+
+  // 手机打字时：收起顶部进度圆环，给聊天和输入框腾地方；键盘弹出后自动滚到最新消息
+  const touchDevice = window.matchMedia('(pointer: coarse)').matches;
+  function fitViewport() {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    // 有的浏览器键盘弹出时不缩短页面，这里按“看得见的高度”来定页面高度
+    document.documentElement.style.setProperty('--app-h', Math.round(vv.height) + 'px');
+    if (document.body.classList.contains('typing')) { window.scrollTo(0, 0); scrollBottom(); }
+  }
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', fitViewport);
+    fitViewport();
+  }
+  $('#textInput').addEventListener('focus', () => {
+    if (!touchDevice) return;
+    document.body.classList.add('typing');
+    setTimeout(() => { fitViewport(); scrollBottom(); }, 300);
+  });
+  $('#textInput').addEventListener('blur', () => {
+    document.body.classList.remove('typing');
+    setTimeout(fitViewport, 300);
+  });
   $('#textInput').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && window.matchMedia('(pointer: fine)').matches) {
       e.preventDefault();
