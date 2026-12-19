@@ -10,7 +10,7 @@
   // =====================================================================
   const KEYS = {
     settings: 'hz_settings', secrets: 'hz_secrets', days: 'hz_days', msgs: 'hz_msgs',
-    body: 'hz_body', deleted: 'hz_deleted', meta: 'hz_meta', convs: 'hz_convs',
+    body: 'hz_body', deleted: 'hz_deleted', meta: 'hz_meta', convs: 'hz_convs', notes: 'hz_notes',
   };
   // 会同步到云端的个人资料
   const DEFAULT_SETTINGS = {
@@ -30,7 +30,7 @@
   // 只留在本机、永远不上传的
   const DEFAULT_SECRETS = { apiKey: '', ghToken: '', ghRepo: '' };
   const MAX_MSGS = 3000;
-  const WEB_VERSION = '1.3.5';   // 网页版本号（由 tools/bump-version.mjs 维护）
+  const WEB_VERSION = '1.3.6';   // 网页版本号（由 tools/bump-version.mjs 维护）
   const KEEP_MONTHS = 3;         // 普通话题：最后一次对话后保留 3 个月
 
   const load = (k, d) => {
@@ -59,8 +59,17 @@
   let body = load(KEYS.body, []);       // [{ id, date, time, weight, bodyFat, muscle, ... }]
   let deleted = load(KEYS.deleted, {}); // { id: 删除时间 } 用于多设备同步时不“复活”已删记录
   let convs = load(KEYS.convs, []);     // 对话（话题）：[{ id, ch, title, ts, updated }]
+  // 大肥鱼长期记住的事：用户交代的要求、习惯、身体情况等。不随旧对话忘掉，跟健康数据一起同步
+  let notes = load(KEYS.notes, []);     // [{ id, text, ts }]
   let meta = { settingsUpdatedAt: 0, ...load(KEYS.meta, {}) };
   const num0 = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0; };
+  // 12-18 用户在对话里交代过的要求，先记进“记住的事”
+  if (!meta.notesSeeded) {
+    if (!notes.some((n) => n.text.includes('累计'))) {
+      notes.push({ id: 'note-total-report', text: '每次记下饮食或运动后，在回复里报一下当天到目前累计的蛋白质和热量', ts: Date.now() });
+    }
+    meta.notesSeeded = true;
+  }
   // 资料修正（2026-12-16）：用户 50 岁，之前默认值 70 不对
   if (!meta.ageFixed) {
     if (!settings.age || num0(settings.age) >= 65) settings.age = 50;
@@ -71,7 +80,7 @@
   function persistAll() {
     save(KEYS.settings, settings); save(KEYS.secrets, secrets); save(KEYS.days, days);
     save(KEYS.msgs, msgs); save(KEYS.body, body); save(KEYS.deleted, deleted); save(KEYS.meta, meta);
-    save(KEYS.convs, convs);
+    save(KEYS.convs, convs); save(KEYS.notes, notes);
   }
 
   // 本地数据有变化：保存 + 稍后同步
@@ -234,6 +243,8 @@
       parts.push(`⚖️ ${bodyText(logged.body) || '已记录身体数据'}`);
     }
     if (logged.removed) parts.push(`🗑 删除了 ${logged.removed} 条记录`);
+    (logged.remembered || []).forEach((x) => parts.push(`📌 记住了：${x}`));
+    (logged.forgot || []).forEach((x) => parts.push(`📌 不用再记：${x}`));
     return parts.length ? '已记下：\n' + parts.join('\n') : '';
   }
 
@@ -499,11 +510,28 @@
       `  - [id:${e.id}] ${e.time || ''} ${e.name} ${exDesc(e)}（${e.type || '其他'}），约${round(e.kcal)}千卡`).join('\n') || '  （还没有）';
     const exNames = [...new Set(Object.values(days).flatMap((d) => d.exercises.map((e) => e.name)))].slice(-40).join('、') || '（还没有）';
 
+    // 最近 7 天：合计 + 吃了啥练了啥；8–60 天：每天合计；更早：按月汇总。旧对话忘了，数据也一直在
     const recent = [];
-    for (let i = 1; i <= 7; i++) { const k = shiftDate(dateKey(), -i); if (hasRecord(k)) recent.push(`  - ${k}：${dayBrief(k)}`); }
+    for (let i = 1; i <= 7; i++) {
+      const k = shiftDate(dateKey(), -i);
+      if (!hasRecord(k)) continue;
+      const d = peekDay(k);
+      const items = [...d.foods.map((f) => f.name + (f.amount || '')), ...d.exercises.map((e) => `${e.name}${exDesc(e) ? ' ' + exDesc(e) : ''}`)].join('、');
+      recent.push(`  - ${k}：${dayBrief(k)}${items ? `\n    明细：${items}` : ''}`);
+    }
+    const older = [];
+    for (let i = 8; i <= 60; i++) { const k = shiftDate(dateKey(), -i); if (hasRecord(k)) older.push(`  - ${k}：${dayBrief(k)}`); }
+    const months = {};
+    Object.keys(days).filter((k) => k < shiftDate(dateKey(), -60) && hasRecord(k)).forEach((k) => {
+      const t2 = totals(peekDay(k));
+      const m = (months[k.slice(0, 7)] ||= { n: 0, p: 0, kc: 0, ex: 0, st: 0 });
+      m.n++; m.p += t2.protein; m.kc += t2.kcal; m.ex += t2.exMin; if (t2.strengthMin > 0 || peekDay(k).exercises.some((e) => e.type === '力量')) m.st++;
+    });
+    const monthLines = Object.entries(months).sort().map(([mo, m]) =>
+      `  - ${mo}：记录${m.n}天，平均每天蛋白质${round(m.p / m.n)}克、热量${round(m.kc / m.n)}千卡、运动${round(m.ex / m.n)}分钟，力量训练${m.st}天`);
 
-    // 第一次测量（基线）+ 最近几次
-    const shown = body.length > 6 ? [body[0], ...body.slice(-5)] : body;
+    // 身体数据：第一次（基线）+ 最近 30 次
+    const shown = body.length > 31 ? [body[0], ...body.slice(-30)] : body;
     const bodyLines = shown.map((b, i) =>
       `  - ${b.date}${i === 0 ? '（第一次测量，作为对比基线）' : ''}：${bodyText(b)}${b.note ? '。备注：' + b.note : ''}`).join('\n') || '  （还没有）';
 
@@ -518,6 +546,12 @@ ${exLines}
 【最近7天】
 ${recent.join('\n') || '  （还没有）'}
 近7天做过力量训练的天数（含今天）：${strengthDaysIn(dateKey(), 7)}
+
+【8–60天前（每天合计）】
+${older.join('\n') || '  （没有）'}
+
+【更早（按月）】
+${monthLines.join('\n') || '  （没有）'}
 
 【近30天概况】
 ${longTermBrief()}
@@ -571,6 +605,8 @@ ${bodyLines}
   "steps": null,
   "body": null,
   "remove_ids": [],
+  "remember": [],
+  "forget_ids": [],
   "sticker": "rice"
 }
 sticker 是表情 key 或 null；steps 是今天的总步数（数字，没有就 null）；body 没有就 null，有就是 {"weight": 56.5, "bodyFat": 27.0, "muscle": 38.4, "skeletalMuscle": 28.0, "skeletalMuscleRate": null, "fatMass": 15.3, "proteinMass": 8.6, "water": 29.8, "boneMass": 2.8, "visceralFat": 8, "bmr": 1165, "bmi": 22.9}，不知道的字段填 null。`;
@@ -603,6 +639,15 @@ sticker 是表情 key 或 null；steps 是今天的总步数（数字，没有�
 【表情包】回复时可以在 sticker 字段里挑一个最贴合心情的表情（填 key），大约一半的回复配一个就好；说到身体不适、看病、防骗等严肃话题时不要配（填 null）。可选：${stickerList()}`;
   }
 
+  function notesText() {
+    const list = notes.filter((n) => !deleted[n.id]);
+    return `【大肥鱼记住的事】（用户以前交代过的要求、习惯和情况，要一直照做；旧对话忘了也不影响这些）
+${list.map((n) => `  - [id:${n.id}] ${n.text}`).join('\n') || '  （还没有）'}
+- 用户交代以后都要这样做的要求（比如“以后每次都……”“别再……”）、说了自己的长期情况（过敏、慢病、不吃什么、作息、口味），放进 remember 数组，一句话写清楚。已经记着的不要重复。
+- 用户说某件事不用再记了、或者情况变了，把那条的 id 放进 forget_ids（情况变了就再 remember 一条新的）。
+- 一次性的事（今天吃了什么、这次算一下）不要放进 remember，饮食运动照常记进 foods/exercises。`;
+  }
+
   function profileText() {
     return `【用户资料】性别：${settings.sex}；年龄：${settings.age}岁；身高：${settings.height}厘米；体重：${currentWeight()}公斤；健康情况：${settings.notes || '未填写'}
 【现在时间】${dateKey()} ${timeStr()} 星期${WEEK[new Date().getDay()]}`;
@@ -622,11 +667,13 @@ sticker 是表情 key 或 null；steps 是今天的总步数（数字，没有�
 - 如果用户在这里顺口说了吃了什么、做了什么运动、体脂秤数据，也照样帮忙记下来（填进下面的数组），并告诉用户记好了。
 
 【输出格式】只输出一个 json 对象，不要输出别的内容：
-{"reply": "大肥鱼的回复", "foods": [], "exercises": [], "steps": null, "body": null, "remove_ids": [], "sticker": null}
+{"reply": "大肥鱼的回复", "foods": [], "exercises": [], "steps": null, "body": null, "remove_ids": [], "remember": [], "forget_ids": [], "sticker": null}
 foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","protein"}；exercises 格式：{"name","type":"力量|有氧|平衡拉伸|其他","sets","reps","minutes","distance","kcal"}。没有就留空数组。`;
   }
 
-  const systemPrompt = (ch) => (ch === 'daily' ? dailyPrompt() : healthPrompt());
+  const systemPrompt = (ch) => `${ch === 'daily' ? dailyPrompt() : healthPrompt()}
+
+${notesText()}`;
   const contextText = (ch) => (ch === 'daily' ? `${profileText()}\n【今天到目前】${dayBrief(dateKey())}` : healthContext());
 
   // 对话历史：像正常聊天一样把前面的对话都带上（从最近往前，按字数预算，最多约 6 万字）
@@ -755,11 +802,31 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
 
     const rm = Array.isArray(r.remove_ids) ? r.remove_ids.map(String) : [];
     if (rm.length) {
-      const before = day.foods.length + day.exercises.length;
-      day.foods = day.foods.filter((f) => !rm.includes(String(f.id)) || (tombstone(f.id), false));
-      day.exercises = day.exercises.filter((e) => !rm.includes(String(e.id)) || (tombstone(e.id), false));
-      const removed = before - day.foods.length - day.exercises.length;
+      let removed = 0;
+      for (let i = 0; i < 14; i++) {
+        const d = days[shiftDate(key, -i)];
+        if (!d) continue;
+        const before = d.foods.length + d.exercises.length;
+        d.foods = d.foods.filter((f) => !rm.includes(String(f.id)) || (tombstone(f.id), false));
+        d.exercises = d.exercises.filter((e) => !rm.includes(String(e.id)) || (tombstone(e.id), false));
+        removed += before - d.foods.length - d.exercises.length;
+      }
       if (removed) logged.removed = removed;
+    }
+
+    // 要长期记住 / 不用再记的事
+    const forget = Array.isArray(r.forget_ids) ? r.forget_ids.map(String) : [];
+    if (forget.length) {
+      const gone = notes.filter((n) => forget.includes(String(n.id)));
+      gone.forEach((n) => tombstone(n.id));
+      notes = notes.filter((n) => !forget.includes(String(n.id)));
+      if (gone.length) logged.forgot = gone.map((n) => n.text);
+    }
+    const remember = (Array.isArray(r.remember) ? r.remember : [r.remember])
+      .map((x) => String(x || '').trim()).filter((x) => x && x.length <= 200 && !notes.some((n) => n.text === x));
+    if (remember.length) {
+      remember.forEach((text) => notes.push({ id: uid(), text, ts: Date.now() }));
+      logged.remembered = remember;
     }
 
     if (Array.isArray(r.foods) && r.foods.length) {
@@ -1264,6 +1331,8 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
     const byDate = {};
     merged.forEach((b) => { if (!byDate[b.date] || (b.time || '') >= (byDate[b.date].time || '')) byDate[b.date] = b; });
     body = Object.values(byDate).sort((a, b) => (a.date < b.date ? -1 : 1));
+    // 记住的事：按 id 合并
+    notes = unionById(notes, remote.notes).sort((a, b) => (a.ts || 0) - (b.ts || 0));
   }
 
   function mergeChat(remote) {
@@ -1277,7 +1346,7 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
   }
 
   const dataPayload = () => JSON.stringify({
-    version: 2, settings, settingsUpdatedAt: meta.settingsUpdatedAt, days, body, deleted,
+    version: 2, settings, settingsUpdatedAt: meta.settingsUpdatedAt, days, body, deleted, notes,
   });
   // 聊天记录上传时去掉图片，省空间
   const chatPayload = () => JSON.stringify({
@@ -1335,8 +1404,24 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
     Object.keys(DEFAULT_SETTINGS).forEach((k) => { if (form.elements[k]) form.elements[k].value = settings[k] ?? ''; });
     Object.keys(DEFAULT_SECRETS).forEach((k) => { if (form.elements[k]) form.elements[k].value = secrets[k] ?? ''; });
     $('#syncText').textContent = syncOn() ? ($('#syncStatus').title || '') : '未开启';
+    renderNotes();
     dlg.showModal();
   }
+
+  function renderNotes() {
+    const list = notes.filter((n) => !deleted[n.id]);
+    $('#noteList').innerHTML = list.length
+      ? list.map((n) => `<li><span>${esc(n.text)}</span><button type="button" data-note="${esc(n.id)}" aria-label="删掉这条">✕</button></li>`).join('')
+      : '<li class="empty">（还没有）</li>';
+  }
+  $('#noteList').addEventListener('click', (e) => {
+    const id = e.target.closest('[data-note]')?.dataset.note;
+    if (!id || !confirm('大肥鱼以后不用再记这条了？')) return;
+    tombstone(id);
+    notes = notes.filter((n) => n.id !== id);
+    changed();
+    renderNotes();
+  });
 
   dlg.addEventListener('close', () => {
     if (dlg.returnValue !== 'save') return;
@@ -1367,7 +1452,7 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
   });
 
   $('#exportBtn').addEventListener('click', () => {
-    const blob = new Blob([JSON.stringify({ version: 2, settings, settingsUpdatedAt: meta.settingsUpdatedAt, days, body, deleted, msgs }, null, 1)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify({ version: 2, settings, settingsUpdatedAt: meta.settingsUpdatedAt, days, body, deleted, notes, msgs }, null, 1)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `健康小助手备份-${dateKey()}.json`;
