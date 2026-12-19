@@ -30,7 +30,7 @@
   // 只留在本机、永远不上传的
   const DEFAULT_SECRETS = { apiKey: '', ghToken: '', ghRepo: '' };
   const MAX_MSGS = 3000;
-  const WEB_VERSION = '1.3.6';   // 网页版本号（由 tools/bump-version.mjs 维护）
+  const WEB_VERSION = '1.3.7';   // 网页版本号（由 tools/bump-version.mjs 维护）
   const KEEP_MONTHS = 3;         // 普通话题：最后一次对话后保留 3 个月
 
   const load = (k, d) => {
@@ -40,9 +40,15 @@
     try {
       localStorage.setItem(k, JSON.stringify(v));
     } catch (e) {
-      if (k === KEYS.msgs) { // 空间不够：去掉旧消息里的图片
-        v.forEach((m, i) => { if (i < v.length - 30) { delete m.images; delete m.image; } });
-        try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ }
+      // 手机存储满了：先去掉旧聊天里的图片腾地方，再存一次（健康记录比图片重要）
+      try {
+        const ms = JSON.parse(localStorage.getItem(KEYS.msgs) || '[]');
+        ms.forEach((m, i) => { if (i < ms.length - 20) { delete m.images; delete m.image; } });
+        if (k === KEYS.msgs) v.forEach((m, i) => { if (i < v.length - 20) { delete m.images; delete m.image; } });
+        localStorage.setItem(KEYS.msgs, JSON.stringify(k === KEYS.msgs ? v : ms));
+        if (k !== KEYS.msgs) localStorage.setItem(k, JSON.stringify(v));
+      } catch {
+        if (!save.warned) { save.warned = true; setTimeout(() => window.uiAlert?.('手机里给大肥鱼的存储空间满了，有些记录可能没存上。开着云同步的话云端还有一份，请告诉家人处理。'), 0); }
       }
     }
   };
@@ -72,7 +78,7 @@
   }
   // 资料修正（2026-12-16）：用户 50 岁，之前默认值 70 不对
   if (!meta.ageFixed) {
-    if (!settings.age || num0(settings.age) >= 65) settings.age = 50;
+    if (!settings.age || num0(settings.age) === 70) settings.age = 50; // 只改旧的错误默认值 70
     meta.ageFixed = true;
     meta.settingsUpdatedAt = Date.now();
   }
@@ -104,6 +110,31 @@
   const round = (v) => Math.round(num(v));
   const r1 = (v) => Math.round(num(v) * 10) / 10;
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  // 大字提示框：代替 alert / confirm（手机上自带的弹窗字小，还带一行网址）
+  function uiDialog({ text, ok = '好的', cancel = null, input = null }) {
+    return new Promise((resolve) => {
+      const d = document.getElementById('uiDialog');
+      const inp = document.getElementById('uiInput');
+      document.getElementById('uiText').textContent = text;
+      document.getElementById('uiOk').textContent = ok;
+      const c = document.getElementById('uiCancel');
+      c.classList.toggle('hidden', !cancel);
+      if (cancel) c.textContent = cancel;
+      inp.classList.toggle('hidden', input == null);
+      if (input != null) inp.value = input;
+      d.returnValue = '';
+      d.onclose = () => {
+        const yes = d.returnValue === 'ok';
+        resolve(input != null ? (yes ? inp.value : null) : yes);
+      };
+      d.showModal();
+      if (input != null) inp.focus();
+    });
+  }
+  const uiAlert = (text) => uiDialog({ text });
+  const uiConfirm = (text, ok = '确定') => uiDialog({ text, ok, cancel: '取消' });
+  window.uiAlert = uiAlert;
   // 称呼：默认不用亲属称呼，用“您”或不称呼；家人在设置里填了自定义称呼才用
   const callName = () => (settings.nickname && !['妈妈', '妈', '阿姨', '奶奶'].includes(settings.nickname.trim()) ? settings.nickname.trim() : '');
   const addressRule = () => (callName()
@@ -152,7 +183,13 @@
     });
     t.steps = num(day.steps);
     // 活动消耗（估算）：记下的运动 + 步数（每步约 0.0005 千卡/公斤体重）
-    t.burn = t.exKcal + t.steps * currentWeight() * 0.0005;
+    // 走路、跑步类运动本身也会算进手机步数，这里先把这部分步数扣掉，免得算两遍
+    const walkSteps = day.exercises.reduce((s, e) => {
+      if (/跑/.test(e.name)) return s + num(e.minutes) * 160;
+      if (/走|步行|散步|徒步|爬楼|登山/.test(e.name)) return s + num(e.minutes) * 110;
+      return s;
+    }, 0);
+    t.burn = t.exKcal + Math.max(0, t.steps - walkSteps) * currentWeight() * 0.0005;
     return t;
   }
 
@@ -203,7 +240,8 @@
       return `<circle cx="60" cy="60" r="${r}" class="kr-bg ${cls}"/>
         <circle cx="60" cy="60" r="${r}" class="kr-fg ${cls}" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct)}"/>`;
     };
-    const left = round(g.kcal + t.burn - t.kcal);
+    // 推荐摄入（基础代谢 × 1.4）已经包含了日常活动，所以只有超过推荐量的那部分运动才多给一点
+    const left = round(g.kcal + Math.max(0, t.burn - g.burn) - t.kcal);
     return `<div class="kr">
       <svg viewBox="0 0 120 120">${arc(53, t.kcal, g.kcal, 'in')}${arc(40, t.burn, g.burn, 'out')}</svg>
       <div class="kr-in"><small>${left >= 0 ? '还可吃' : '多吃了'}</small><b>${Math.abs(left)}</b></div>
@@ -236,9 +274,10 @@
   function logSummaryText(logged) {
     if (!logged) return '';
     const parts = [];
+    if (logged.date) parts.push(`📅 记在 ${parseKey(logged.date).getMonth() + 1}月${parseKey(logged.date).getDate()}日`);
     (logged.foods || []).forEach((f) => parts.push(`🍽 ${f.name}${f.amount ? ' ' + f.amount : ''}：蛋白质${round(f.protein)}克，${round(f.kcal)}千卡`));
     (logged.exercises || []).forEach((e) => parts.push(`🏃 ${e.name} ${exDesc(e)}${e.type ? '（' + e.type + '）' : ''}`));
-    if (logged.steps) parts.push(`👣 今日步数 ${round(logged.steps)}`);
+    if (logged.steps) parts.push(`👣 ${logged.date ? '当天' : '今日'}步数 ${round(logged.steps)}`);
     if (logged.body) {
       parts.push(`⚖️ ${bodyText(logged.body) || '已记录身体数据'}`);
     }
@@ -346,9 +385,9 @@
     closeDrawer();
     switchView('daily');
   }
-  function deleteConversation(id) {
+  async function deleteConversation(id) {
     const c = convs.find((x) => x.id === id);
-    if (!c || !confirm(`删除这条对话“${c.title}”？（健康记录不会删除）`)) return;
+    if (!c || !(await uiConfirm(`删除这条对话“${c.title}”？\n（健康记录不会删除）`, '删除'))) return;
     convMsgs(id).forEach((m) => tombstone(m.id));
     tombstone(id);
     msgs = msgs.filter((m) => m.conv !== id);
@@ -394,13 +433,18 @@
         ${m.text ? `<div class="bubble">${esc(m.text)}</div>` : ''}
         ${role === 'bot' && m.sticker ? stickerImg(m.sticker) : ''}
         ${logged ? `<div class="logged">${esc(logged)}</div>` : ''}
+        ${m.error && m.retryText != null ? `<button class="retry-btn" data-retry="${esc(m.id)}">🔄 重新发送${m.retryImgCount && !retryImgs.has(m.id) ? '（图片要重新选）' : ''}</button>` : ''}
         <div class="msg-meta"><span>${esc(m.time || '')}</span></div>
       </div>
     </div>`;
   }
 
-  function renderMessages() {
+  function renderMessages(opts = {}) {
     const box = $('#messages');
+    const v = $('#chatView');
+    // 用户正在往上翻看时，同步刷新不要把页面拽回最底部
+    const nearBottom = v.scrollHeight - v.scrollTop - v.clientHeight < 80;
+    const keepTop = v.scrollTop;
     const n = callName();
     const welcome = msgHTML({
       id: 'welcome', role: 'bot', time: '', images: ['img/dafeiyu.webp'],
@@ -417,7 +461,8 @@
       lastDate = d || lastDate;
       return msgHTML(m, sep);
     }).join('');
-    scrollBottom();
+    if (opts.keepScroll && !nearBottom) v.scrollTop = keepTop;
+    else scrollBottom();
   }
 
   function scrollBottom() {
@@ -458,7 +503,7 @@
       if (!f.type.startsWith('image/') || pending.length >= 4) continue;
       try {
         const raw = await readFile(f);
-        pending.push({ full: await resize(raw, 1800, 0.85), thumb: await resize(raw, 300, 0.7) });
+        pending.push({ full: await resize(raw, 1280, 0.8), thumb: await resize(raw, 600, 0.75) });
       } catch (e) { console.error(e); }
     }
     renderPreview();
@@ -516,7 +561,7 @@
       const k = shiftDate(dateKey(), -i);
       if (!hasRecord(k)) continue;
       const d = peekDay(k);
-      const items = [...d.foods.map((f) => f.name + (f.amount || '')), ...d.exercises.map((e) => `${e.name}${exDesc(e) ? ' ' + exDesc(e) : ''}`)].join('、');
+      const items = [...d.foods.map((f) => `[id:${f.id}] ${f.name}${f.amount || ''}`), ...d.exercises.map((e) => `[id:${e.id}] ${e.name}${exDesc(e) ? ' ' + exDesc(e) : ''}`)].join('、');
       recent.push(`  - ${k}：${dayBrief(k)}${items ? `\n    明细：${items}` : ''}`);
     }
     const older = [];
@@ -536,6 +581,10 @@
       `  - ${b.date}${i === 0 ? '（第一次测量，作为对比基线）' : ''}：${bodyText(b)}${b.note ? '。备注：' + b.note : ''}`).join('\n') || '  （还没有）';
 
     return `${profileText()}
+
+${targetsText()}
+
+${notesText()}
 
 【今天已记录】合计：${dayBrief(dateKey())}，蛋白质还差 ${Math.max(0, g.protein - round(t.protein))} 克
 饮食：
@@ -562,19 +611,21 @@ ${bodyLines}
 【以前用过的运动名称】${exNames}`;
   }
 
-  function healthPrompt() {
+  function targetsText() {
     const g = targets();
+    return `【每日目标】
+- 蛋白质 ${g.protein} 克（${settings.proteinPerKg} 克/公斤体重），尽量三餐平均，每餐 25–30 克优质蛋白（鸡蛋、牛奶、酸奶、豆腐豆浆、鱼虾、瘦肉、鸡肉）
+- 热量摄入约 ${g.kcal} 千卡（不用刻意节食，吃太少会掉肌肉）；活动消耗（运动 + 走路）建议约 ${g.burn} 千卡
+- 每天运动 ${g.exercise} 分钟以上；每周力量训练 ${g.strength} 次（如坐站起立、靠墙静蹲、提踵、弹力带、扶椅子抬腿、靠墙俯卧撑）；每天步数 ${g.steps} 步`;
+  }
+
+  function healthPrompt() {
     return `${personaText()}
 
 【这里是“个人健康”频道】
 你懂营养和运动健身。帮用户记录饮食和运动、解答身体健康方面的问题。核心目标是维持住肌肉、最好能增肌（50 岁以后肌肉流失会加快），同时保证安全。
 
-【每日目标】
-- 蛋白质 ${g.protein} 克（${settings.proteinPerKg} 克/公斤体重），尽量三餐平均，每餐 25–30 克优质蛋白（鸡蛋、牛奶、酸奶、豆腐豆浆、鱼虾、瘦肉、鸡肉）
-- 热量摄入约 ${g.kcal} 千卡（不用刻意节食，吃太少会掉肌肉）；活动消耗（运动 + 走路）建议约 ${g.burn} 千卡
-- 每天运动 ${g.exercise} 分钟以上；每周力量训练 ${g.strength} 次（如坐站起立、靠墙静蹲、提踵、弹力带、扶椅子抬腿、靠墙俯卧撑）；每天步数 ${g.steps} 步
-
-【数据从哪来】每条用户消息前面会自动附上【当前资料和记录】（用户资料、现在时间、今天已记录、最近7天、近30天、身体数据），那是系统给你的参考，不是用户说的话。对话历史里每条用户消息前标了发送时间，注意分清哪天说的。
+【数据从哪来】每条用户消息前面会自动附上【当前资料和记录】（用户资料、现在时间、每日目标、大肥鱼记住的事、今天已记录、最近几天、更早的汇总、身体数据），那是系统给你的参考，不是用户说的话。对话历史里每条用户消息前标了发送时间，注意分清哪天说的。
 
 【你的任务】
 1. 从用户这条消息（文字或图片）里找出“新”的饮食、运动、步数、身体数据，估算后记录。已经在【今天已记录】里的不要重复记。
@@ -585,8 +636,8 @@ ${bodyLines}
      力量动作记组数 sets 和每组次数 reps（没说分组就 sets=1，reps=总次数），时长没说就按动作估算（如深蹲、坐站起立每10次约1分钟）。
      跑步/快走/骑车等记 minutes，说了距离就记 distance（公里）。
      name 用常见的标准名称，同一个动作每次叫同一个名字，优先沿用【以前用过的运动名称】里的名称。
-   - 说的是“昨天”等非今天的事，也照记，但在回复里提一句。
-2. 用户说之前记错了、要改，把要删的记录 id 放进 remove_ids，再按正确的重新记。
+   - 说的是“昨天”等非今天的事，也照记，把 date 填成那天，并在回复里提一句记在哪天。
+2. 用户说之前记错了、要改，把要删的记录 id 放进 remove_ids（今天和最近7天的记录都带着 id），再按正确的重新记（不是今天的，date 填那天）。步数记错了直接在 steps 填正确的数，date 填那天。
 3. 回复（reply 字段）：
    - 用大肥鱼的口吻，亲切、口语化、多鼓励；${addressRule()}。
    - 平时简短：150 字左右，分 2–4 小段，用换行分开。用户发来很长的内容、问复杂的问题、或者要求详细算一算/讲清楚时，可以写长一些，分段、用“1. 2. 3.”编号把事情说完整。不要用 markdown 符号（不要 *、#、-、表格）。
@@ -600,6 +651,7 @@ ${bodyLines}
 【输出格式】只输出一个 json 对象，不要输出别的内容：
 {
   "reply": "大肥鱼的回复",
+  "date": null,
   "foods": [{"name": "水煮蛋", "amount": "2个", "meal": "早餐|午餐|晚餐|加餐", "kcal": 144, "protein": 12.6}],
   "exercises": [{"name": "深蹲", "type": "力量|有氧|平衡拉伸|其他", "sets": 3, "reps": 10, "minutes": 5, "distance": null, "kcal": 25}, {"name": "快走", "type": "有氧", "sets": null, "reps": null, "minutes": 20, "distance": 1.5, "kcal": 70}],
   "steps": null,
@@ -609,7 +661,8 @@ ${bodyLines}
   "forget_ids": [],
   "sticker": "rice"
 }
-sticker 是表情 key 或 null；steps 是今天的总步数（数字，没有就 null）；body 没有就 null，有就是 {"weight": 56.5, "bodyFat": 27.0, "muscle": 38.4, "skeletalMuscle": 28.0, "skeletalMuscleRate": null, "fatMass": 15.3, "proteinMass": 8.6, "water": 29.8, "boneMass": 2.8, "visceralFat": 8, "bmr": 1165, "bmi": 22.9}，不知道的字段填 null。`;
+date：这条消息里的饮食/运动/步数/身体数据是哪天的（"YYYY-MM-DD"），就是今天的填 null；用户说“昨天”“前天”或截图上是别的日期时填那天（一条消息只说一天的事，几天的事请分开问清楚）。
+sticker 是表情 key 或 null；steps 是那天的总步数（按用户说的或截图上的为准，用户纠正步数时填正确的数）（数字，没有就 null）；body 没有就 null，有就是 {"weight": 56.5, "bodyFat": 27.0, "muscle": 38.4, "skeletalMuscle": 28.0, "skeletalMuscleRate": null, "fatMass": 15.3, "proteinMass": 8.6, "water": 29.8, "boneMass": 2.8, "visceralFat": 8, "bmr": 1165, "bmi": 22.9}，不知道的字段填 null。`;
   }
 
   function personaText() {
@@ -625,7 +678,7 @@ sticker 是表情 key 或 null；steps 是今天的总步数（数字，没有�
 【常用动作】端起白饭碗扒拉两口、耳鳍微微抖动、鲸鱼尾拍打地面、头顶呆毛竖起。
 【口癖】“等一下，大肥鱼先理理思路……不对，刚才那个不算！”、“虽然有点费脑子，但看在米饭的份上大肥鱼再想想！”
 
-现在大肥鱼在陪伴用户（50 岁左右），像个贴心的小女仆一样照顾用户的饮食和运动。
+现在大肥鱼在陪伴用户（年龄见【用户资料】），像个贴心的小女仆一样照顾用户的饮食和运动。
 
 【扮演要求】
 - 永远自称“大肥鱼”，不要自称“我”“AI”“助手”。被问到是谁，就说自己是 DeepSeek，外号蓝色大肥鱼。
@@ -642,7 +695,11 @@ sticker 是表情 key 或 null；steps 是今天的总步数（数字，没有�
   function notesText() {
     const list = notes.filter((n) => !deleted[n.id]);
     return `【大肥鱼记住的事】（用户以前交代过的要求、习惯和情况，要一直照做；旧对话忘了也不影响这些）
-${list.map((n) => `  - [id:${n.id}] ${n.text}`).join('\n') || '  （还没有）'}
+${list.map((n) => `  - [id:${n.id}] ${n.text}`).join('\n') || '  （还没有）'}`;
+  }
+
+  function notesRules() {
+    return `【长期记住的事】每条消息附带的【大肥鱼记住的事】是用户以前交代过的，要一直照做。
 - 用户交代以后都要这样做的要求（比如“以后每次都……”“别再……”）、说了自己的长期情况（过敏、慢病、不吃什么、作息、口味），放进 remember 数组，一句话写清楚。已经记着的不要重复。
 - 用户说某件事不用再记了、或者情况变了，把那条的 id 放进 forget_ids（情况变了就再 remember 一条新的）。
 - 一次性的事（今天吃了什么、这次算一下）不要放进 remember，饮食运动照常记进 foods/exercises。`;
@@ -667,39 +724,57 @@ ${list.map((n) => `  - [id:${n.id}] ${n.text}`).join('\n') || '  （还没有）
 - 如果用户在这里顺口说了吃了什么、做了什么运动、体脂秤数据，也照样帮忙记下来（填进下面的数组），并告诉用户记好了。
 
 【输出格式】只输出一个 json 对象，不要输出别的内容：
-{"reply": "大肥鱼的回复", "foods": [], "exercises": [], "steps": null, "body": null, "remove_ids": [], "remember": [], "forget_ids": [], "sticker": null}
-foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","protein"}；exercises 格式：{"name","type":"力量|有氧|平衡拉伸|其他","sets","reps","minutes","distance","kcal"}。没有就留空数组。`;
+{"reply": "大肥鱼的回复", "date": null, "foods": [], "exercises": [], "steps": null, "body": null, "remove_ids": [], "remember": [], "forget_ids": [], "sticker": null}
+date 是这些记录属于哪天（今天填 null，昨天等填 "YYYY-MM-DD"）；foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","protein"}；exercises 格式：{"name","type":"力量|有氧|平衡拉伸|其他","sets","reps","minutes","distance","kcal"}。没有就留空数组。`;
   }
 
+  // system 里只放固定不变的人设和规则（每次完全一样，DeepSeek 才能命中缓存）
   const systemPrompt = (ch) => `${ch === 'daily' ? dailyPrompt() : healthPrompt()}
 
-${notesText()}`;
-  const contextText = (ch) => (ch === 'daily' ? `${profileText()}\n【今天到目前】${dayBrief(dateKey())}` : healthContext());
+${notesRules()}`;
+  const contextText = (ch) => (ch === 'daily' ? `${profileText()}\n\n${notesText()}\n\n【今天到目前】${dayBrief(dateKey())}` : healthContext());
 
   // 对话历史：像正常聊天一样把前面的对话都带上（从最近往前，按字数预算，最多约 6 万字）
   const HISTORY_CHARS = 60000;
   const OLD_EMPTY_REPLY = '我刚才走神了，没听清，您再说一遍好吗？';
   function historyMessages(convId, excludeId) {
     const list = msgs.filter((m) => !m.error && m.conv === convId && m.id !== excludeId && m.text !== OLD_EMPTY_REPLY);
-    const out = [];
+    const items = list.map(histItem);
+    // 从最近往前，算出最多能带到哪一条；再把起点按 40 条一档往后取整。
+    // 这样起点不会每发一条就挪一下，前面的内容几十轮都不变，DeepSeek 的缓存能一直命中（便宜、快）
     let used = 0;
-    for (let i = list.length - 1; i >= 0; i--) {
-      const m = list[i];
+    let start = items.length;
+    while (start > 0 && used + items[start - 1].content.length <= HISTORY_CHARS) { used += items[start - 1].content.length; start--; }
+    if (start > 0) start = Math.min(items.length, Math.ceil(start / 40) * 40);
+    const out = items.slice(start);
+    // 第一条要是用户说的话
+    while (out.length && out[0].role !== 'user') out.shift();
+    return out;
+  }
+
+  function histItem(m) {
       let item;
       if (m.role === 'user') {
         const n = (m.images || []).length || m.imgCount || 0;
         const when = m.date ? `（${m.date.slice(5).replace('-', '月')}日 ${m.time || ''}）` : '';
         item = { role: 'user', content: `${when}${n ? `[发了${n}张图片] ` : ''}${m.text || ''}`.trim() || '[图片]' };
       } else {
-        item = { role: 'assistant', content: JSON.stringify({ reply: m.text, note: logSummaryText(m.logged) }) };
+        // 和要求的输出格式保持同样的字段，免得聊久了模型学着漏填 foods / exercises
+        const lg = m.logged || {};
+        item = { role: 'assistant', content: JSON.stringify({
+          reply: m.text,
+          date: lg.date || null,
+          foods: (lg.foods || []).map((f) => ({ name: f.name, amount: f.amount, meal: f.meal, kcal: f.kcal, protein: f.protein })),
+          exercises: (lg.exercises || []).map((e) => ({ name: e.name, type: e.type, sets: e.sets || null, reps: e.reps || null, minutes: e.minutes || null, distance: e.distance || null, kcal: e.kcal })),
+          steps: lg.steps || null,
+          body: lg.body || null,
+          remove_ids: [],
+          remember: lg.remembered || [],
+          forget_ids: [],
+          sticker: m.sticker || null,
+        }) };
       }
-      used += item.content.length;
-      if (used > HISTORY_CHARS && out.length) break;
-      out.unshift(item);
-    }
-    // 第一条要是用户说的话
-    while (out.length && out[0].role !== 'user') out.shift();
-    return out;
+      return item;
   }
 
   // =====================================================================
@@ -715,6 +790,9 @@ ${notesText()}`;
     const baseBody = {
       model: settings.model || 'deepseek-flash',
       messages: [{ role: 'system', content: systemPrompt(ch) }, ...historyMessages(convId, excludeId), { role: 'user', content }],
+      // 记饮食、日常问答不需要深度思考。deepseek-flash 默认开着“高强度思考”，
+      // 既慢又费钱，思考还会占掉输出长度导致回复变空，所以明确关掉
+      thinking: { type: 'disabled' },
       temperature: 0.6,
       max_tokens: 4000,
     };
@@ -734,7 +812,10 @@ ${notesText()}`;
     };
 
     let res = await doFetch({ ...baseBody, response_format: { type: 'json_object' } });
-    if (res.status === 400) res = await doFetch(baseBody); // 个别组合不支持 json_object，退回普通模式
+    if (res.status === 400) { // 个别组合不支持 json_object / thinking 参数，退回最普通的请求
+      const { thinking, ...plain } = baseBody;
+      res = await doFetch(plain);
+    }
     if (!res.ok) {
       let detail = '';
       try { detail = (await res.json())?.error?.message || ''; } catch { /* ignore */ }
@@ -746,10 +827,10 @@ ${notesText()}`;
     const choice = data?.choices?.[0] || {};
     let raw = (choice.message?.content || '').trim();
     let finish = choice.finish_reason || '';
-    // DeepSeek 的 JSON 模式偶尔会返回空内容（官方文档里也提到），内容一长更容易遇到。
-    // 遇到空回复就自动再要一次：这次不用 JSON 模式、给更多长度。
+    // JSON 模式下如果输出不是合法 JSON，DeepSeek 会把内容换成空格（官方文档说明）。
+    // 遇到空回复就再要一次，这次不用 JSON 模式。
     if (!raw) {
-      const res2 = await doFetch({ ...baseBody, max_tokens: 8000 });
+      const res2 = await doFetch(baseBody);
       if (res2.ok) {
         const c2 = (await res2.json())?.choices?.[0] || {};
         raw = (c2.message?.content || '').trim();
@@ -795,10 +876,14 @@ ${notesText()}`;
   function tombstone(id) { deleted[id] = Date.now(); }
 
   function applyResult(r) {
-    const key = dateKey();
+    // 记在哪天：AI 说是“昨天”等就记到那天（只接受 60 天内、不晚于今天的日期）
+    let key = dateKey();
+    const d0 = String(r.date || '');
+    if (/^\d{4}-\d{2}-\d{2}$/.test(d0) && d0 <= key && d0 >= shiftDate(key, -60)) key = d0;
     const day = getDay(key);
     const now = new Date();
     const logged = {};
+    if (key !== dateKey()) logged.date = key;
 
     const rm = Array.isArray(r.remove_ids) ? r.remove_ids.map(String) : [];
     if (rm.length) {
@@ -823,7 +908,7 @@ ${notesText()}`;
       if (gone.length) logged.forgot = gone.map((n) => n.text);
     }
     const remember = (Array.isArray(r.remember) ? r.remember : [r.remember])
-      .map((x) => String(x || '').trim()).filter((x) => x && x.length <= 200 && !notes.some((n) => n.text === x));
+      .map((x) => (typeof x === 'string' ? x : (x && typeof x === 'object' ? String(x.text || x.content || '') : '')).trim()).filter((x) => x && x.length <= 200 && !notes.some((n) => n.text === x));
     if (remember.length) {
       remember.forEach((text) => notes.push({ id: uid(), text, ts: Date.now() }));
       logged.remembered = remember;
@@ -850,7 +935,8 @@ ${notesText()}`;
     }
 
     if (num(r.steps) > 0) {
-      day.steps = Math.max(num(day.steps), round(r.steps));
+      day.steps = round(r.steps); // 以最新说的为准，记错了也能改小
+      day.stepsAt = Date.now();
       logged.steps = day.steps;
     }
 
@@ -860,10 +946,15 @@ ${notesText()}`;
         if (num(r.body[k]) > 0) b[k] = r1(r.body[k]);
       });
       if (Object.keys(b).length) {
-        // 同一天多次称重只保留最新一次
-        body.filter((x) => x.date === key).forEach((x) => tombstone(x.id));
+        // 同一天多次：合并成一条，新的数字覆盖旧的，旧的有、新的没有的字段保留
+        const prev = {};
+        body.filter((x) => x.date === key).forEach((x) => {
+          BODY_FIELDS.forEach(([k]) => { if (num(x[k]) > 0) prev[k] = x[k]; });
+          if (x.note) prev.note = x.note;
+          tombstone(x.id);
+        });
         body = body.filter((x) => x.date !== key);
-        body.push({ id: uid(), date: key, time: timeStr(now), ...b });
+        body.push({ id: uid(), date: key, time: timeStr(now), ...prev, ...b });
         body.sort((a, c) => (a.date < c.date ? -1 : 1));
         logged.body = b;
       }
@@ -875,6 +966,7 @@ ${notesText()}`;
   // 发送消息
   // =====================================================================
   let busy = false;
+  const retryImgs = new Map(); // 发送失败那条的图片（只在这次打开期间保留）
 
   async function send(textOverride) {
     if (busy) return;
@@ -883,12 +975,12 @@ ${notesText()}`;
     const imgs = pending.slice();
     if (!text && !imgs.length) return;
     if (text.length > 30000) {
-      alert(`这段内容有 ${text.length} 个字，太长了，大肥鱼一次看不完。请分成几次发（每次 3 万字以内）。`);
+      uiAlert(`这段内容有 ${text.length} 个字，太长了，大肥鱼一次看不完。请分成几次发（每次 3 万字以内）。`);
       return;
     }
 
     if (!secrets.apiKey) {
-      alert('还没有设置 DeepSeek 的 API Key，请家人在“设置”里填写。');
+      await uiAlert('还没有设置 DeepSeek 的 API Key，请家人在“设置”里填写。');
       openSettings();
       return;
     }
@@ -919,7 +1011,7 @@ ${notesText()}`;
       pushMsg({ id: hopId, ch, conv, role: 'bot', text: String(r.reply || '好嘞，大肥鱼记下啦。'), time: timeStr(), logged, sticker });
       changed();
       renderSummary();
-      if (view === 'daily') { const c = convs.find((x) => x.id === conv); if (c) $('#viewTitle').textContent = c.title; }
+      if (view === 'daily' && meta.activeConv.daily === conv) { const c = convs.find((x) => x.id === conv); if (c) $('#viewTitle').textContent = c.title; }
     } catch (e) {
       console.error(e);
       let tip = '大肥鱼没游过来，网络好像不太好，请稍等一会儿再发一次。';
@@ -929,7 +1021,11 @@ ${notesText()}`;
       else if (e.name === 'AbortError') tip = '大肥鱼好像走神去吃白饭了，请再发一次。';
       else if (e.empty) tip = '大肥鱼刚才走神了，没接上话，这条没记上。请再发一次。';
       const errSticker = e.status === 429 || e.status === 402 ? 'hungry' : null;
-      pushMsg({ id: uid(), ch, conv, role: 'bot', error: true, sticker: errSticker, text: `${tip}\n（给家人看的错误信息：${e.message}）`, time: timeStr() });
+      const errId = uid();
+      if (imgs.length) retryImgs.set(errId, imgs);
+      // 记住这条没发成功的内容，气泡下面给一个“重新发送”按钮，不用重新打字、重新选图
+      pushMsg({ id: errId, ch, conv, role: 'bot', error: true, sticker: errSticker, text: `${tip}\n（给家人看的错误信息：${e.message}）`, time: timeStr(),
+        retryText: text, retryOf: userId, retryImgCount: imgs.length });
       changed();
     } finally {
       busy = false;
@@ -1034,7 +1130,7 @@ ${notesText()}`;
     const x = (d) => points.length === 1 ? (L + W - R) / 2 : L + (W - L - R) * ((parseKey(d).getTime() - t0) / (t1 - t0 || 1));
     const y = (v) => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
     let s = `<svg viewBox="0 0 ${W} ${H}" class="chart" role="img">`;
-    [lo + padV, hi - padV].forEach((v) => {
+    [...new Set([r1(lo + padV), r1(hi - padV)])].forEach((v) => {
       s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="grid"/>
             <text x="${L - 6}" y="${y(v) + 5}" class="axis" text-anchor="end">${r1(v)}</text>`;
     });
@@ -1071,7 +1167,10 @@ ${notesText()}`;
     const avg = (fn) => rec.length ? rec.reduce((s, k) => s + fn(totals(peekDay(k))), 0) / rec.length : 0;
     const pOk = rec.filter((k) => totals(peekDay(k)).protein >= g.protein * 0.9).length;
     const sDays = keys.filter((k) => peekDay(k).exercises.some((e) => e.type === '力量')).length;
-    const weeks = Math.max(1, keys.length / 7);
+    // 刚开始用的时候，按“从第一条记录到今天”算周数，别把还没开始用的日子也算进去
+    const firstKey = Object.keys(days).filter(hasRecord).sort()[0];
+    const usedDays = firstKey ? Math.round((parseKey(dateKey()) - parseKey(firstKey)) / 86400000) + 1 : keys.length;
+    const weeks = Math.max(1, Math.min(keys.length, usedDays) / 7);
     const stepDays = rec.filter((k) => num(peekDay(k).steps) > 0);
     const avgSteps = stepDays.length ? stepDays.reduce((s, k) => s + num(peekDay(k).steps), 0) / stepDays.length : 0;
 
@@ -1214,7 +1313,7 @@ ${notesText()}`;
           <b>${isToday ? '今天' : `${parseKey(viewDate).getMonth() + 1}月${parseKey(viewDate).getDate()}日`}的明细</b>
           <button data-day="1" ${isToday ? 'disabled style="visibility:hidden"' : ''}>后一天 ▶</button>
         </div>
-        <div class="item-sub" style="margin-top:6px">蛋白质 ${round(t.protein)}/${g.protein} 克 · 热量 ${round(t.kcal)} 千卡 · 运动 ${round(t.exMin)} 分钟 · 步数 ${t.steps ? round(t.steps) : '-'}</div>
+        <div class="item-sub" style="margin-top:6px">蛋白质 ${round(t.protein)}/${g.protein} 克 · 热量 ${round(t.kcal)} 千卡 · 运动 ${round(t.exMin)} 分钟 · 步数 ${t.steps ? round(t.steps) : '-'} <button class="del-btn" data-edit-steps="1">改步数</button></div>
         <h3 style="margin-top:12px">🍽 吃了什么</h3>${foodsHTML}
         <h3 style="margin-top:12px">🏃 运动</h3>${exHTML}
       </div>
@@ -1318,12 +1417,20 @@ ${notesText()}`;
     allKeys.forEach((k) => {
       const l = days[k] || emptyDay();
       const r = (remote.days || {})[k] || emptyDay();
-      const steps = Math.max(num(l.steps), num(r.steps)) || null;
+      // 步数：谁改得晚用谁的（这样记错了能改小）；老数据没有时间就取大的
+      let steps, stepsAt;
+      if (l.stepsAt || r.stepsAt) {
+        const w = (l.stepsAt || 0) >= (r.stepsAt || 0) ? l : r;
+        steps = num(w.steps) || null; stepsAt = w.stepsAt;
+      } else {
+        steps = Math.max(num(l.steps), num(r.steps)) || null;
+      }
       const timeSort = (a, b) => (a.time || '').localeCompare(b.time || '');
       days[k] = {
         foods: unionById(l.foods, r.foods).sort(timeSort),
         exercises: unionById(l.exercises, r.exercises).sort(timeSort),
         steps,
+        ...(stepsAt ? { stepsAt } : {}),
       };
     });
     // 身体数据：按 id 合并，每天只保留最新一条
@@ -1359,13 +1466,17 @@ ${notesText()}`;
     if (!syncOn()) { setSyncStatus('off'); return; }
     if (syncing) { syncAgain = true; return; }
     syncing = true;
+    let chatChanged = false;
     setSyncStatus('ing', '正在同步…');
     try {
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
           const [rd, rc] = await Promise.all([ghRead(SYNC_FILES.data), ghRead(SYNC_FILES.chat)]);
+          const sig = () => `${msgs.length}|${msgs[msgs.length - 1]?.id || ''}|${convs.length}`;
+          const before = sig();
           mergeData(rd.json);
           mergeChat(rc.json);
+          chatChanged = sig() !== before;
           persistAll();
           const d = dataPayload(), c = chatPayload();
           if (d !== rd.text) await ghWrite(SYNC_FILES.data, d, rd.sha);
@@ -1380,7 +1491,7 @@ ${notesText()}`;
       setSyncStatus('ok', `已同步 ${timeStr()}`);
       renderSummary();
       if (!$('#recordsView').classList.contains('hidden')) renderStats();
-      else if (!busy) renderMessages();
+      else if (!busy && chatChanged) renderMessages({ keepScroll: true });
     } catch (e) {
       console.error(e);
       let msg = e.message;
@@ -1414,9 +1525,9 @@ ${notesText()}`;
       ? list.map((n) => `<li><span>${esc(n.text)}</span><button type="button" data-note="${esc(n.id)}" aria-label="删掉这条">✕</button></li>`).join('')
       : '<li class="empty">（还没有）</li>';
   }
-  $('#noteList').addEventListener('click', (e) => {
+  $('#noteList').addEventListener('click', async (e) => {
     const id = e.target.closest('[data-note]')?.dataset.note;
-    if (!id || !confirm('大肥鱼以后不用再记这条了？')) return;
+    if (!id || !(await uiConfirm('大肥鱼以后不用再记这条了？', '不用记了'))) return;
     tombstone(id);
     notes = notes.filter((n) => n.id !== id);
     changed();
@@ -1452,7 +1563,7 @@ ${notesText()}`;
   });
 
   $('#exportBtn').addEventListener('click', () => {
-    const blob = new Blob([JSON.stringify({ version: 2, settings, settingsUpdatedAt: meta.settingsUpdatedAt, days, body, deleted, notes, msgs }, null, 1)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify({ version: 3, settings, settingsUpdatedAt: meta.settingsUpdatedAt, days, body, deleted, notes, convs, msgs }, null, 1)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `健康小助手备份-${dateKey()}.json`;
@@ -1467,15 +1578,15 @@ ${notesText()}`;
     try {
       const data = JSON.parse(await f.text());
       if (!data || !data.days) throw new Error('格式不对');
-      if (!confirm('导入的记录会和这台设备上的记录合并，确定吗？')) return;
+      if (!(await uiConfirm('导入的记录会和这台设备上的记录合并，确定吗？', '导入'))) return;
       mergeData({ ...data, settingsUpdatedAt: data.settingsUpdatedAt || Date.now() });
       mergeChat(data);
       changed();
       dlg.close();
       renderSummary(); renderMessages();
-      alert('导入成功');
+      uiAlert('导入成功');
     } catch (e) {
-      alert('导入失败：' + e.message);
+      uiAlert('导入失败：' + e.message);
     }
   });
 
@@ -1484,7 +1595,9 @@ ${notesText()}`;
   // =====================================================================
 
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (SR) {
+  // 安卓 App 里网页语音识别基本用不了（要谷歌服务），直接用输入法键盘上的话筒更好，就不显示这个按钮了
+  const inApp = /DafeiyuApp\//.test(navigator.userAgent) || !!(window.Capacitor?.isNativePlatform?.());
+  if (SR && !inApp) {
     const mic = $('#micBtn');
     mic.classList.remove('hidden');
     let rec = null;
@@ -1501,7 +1614,10 @@ ${notesText()}`;
       };
       const stop = () => { rec = null; mic.classList.remove('listening'); };
       rec.onend = stop;
-      rec.onerror = stop;
+      rec.onerror = (ev) => {
+        stop();
+        if (ev.error !== 'no-speech' && ev.error !== 'aborted') uiAlert('这台手机用不了这里的语音输入。\n可以点输入法键盘上的话筒按钮来说话，一样能把话变成字。');
+      };
       mic.classList.add('listening');
       try { rec.start(); } catch { stop(); }
     });
@@ -1566,7 +1682,7 @@ ${notesText()}`;
       }
       if (apkVersion && v.apk && apkVersion < v.apk) {
         if (!manual) { btn.textContent = '有新安装包'; btn.classList.add('has-update'); showBanner('apk', v); return; }
-        if (confirm(`有新版安装包（App ${v.apk}），现在下载安装吗？\n下载完点开安装即可，记录不会丢失。`)) location.href = v.apkUrl;
+        if (await uiConfirm(`有新版安装包（App ${v.apk}），现在下载安装吗？\n会用手机浏览器下载，下载完点开安装即可，记录不会丢失。`, '下载')) location.href = v.apkUrl;
         return;
       }
       if (manual) updateTip('已经是最新版本 ' + WEB_VERSION);
@@ -1615,6 +1731,36 @@ ${notesText()}`;
   });
   $('#syncStatus').addEventListener('click', () => syncOn() && syncNow());
   $('#sendBtn').addEventListener('click', () => send());
+  // 点“发送”时不让输入框失去焦点：键盘不收起，页面也不会突然跳一下
+  ['mousedown', 'pointerdown'].forEach((ev) => $('#sendBtn').addEventListener(ev, (e) => {
+    if (document.activeElement === $('#textInput')) e.preventDefault();
+  }));
+  $('#messages').addEventListener('click', (e) => {
+    // 重新发送
+    const rid = e.target.closest('[data-retry]')?.dataset.retry;
+    if (rid) {
+      if (busy) return;
+      const m = msgs.find((x) => x.id === rid);
+      if (!m) return;
+      const imgs = retryImgs.get(rid) || [];
+      [rid, m.retryOf].forEach((id) => { if (id) tombstone(id); });
+      msgs = msgs.filter((x) => x.id !== rid && x.id !== m.retryOf);
+      retryImgs.delete(rid);
+      if (m.retryImgCount && !imgs.length && !m.retryText) { renderMessages(); uiAlert('图片需要重新选一下再发。'); return; }
+      pending = imgs;
+      renderPreview();
+      send(m.retryText);
+      return;
+    }
+    // 点图片放大
+    const img = e.target.closest('img.thumb');
+    if (img && !img.getAttribute('src').startsWith('img/')) {
+      const lb = $('#lightbox');
+      lb.querySelector('img').src = img.src;
+      lb.classList.remove('hidden');
+    }
+  });
+  $('#lightbox').addEventListener('click', () => $('#lightbox').classList.add('hidden'));
   $('#textInput').addEventListener('input', autoGrow);
 
   // 手机打字时：收起顶部进度圆环，给聊天和输入框腾地方；键盘弹出后自动滚到最新消息
@@ -1636,8 +1782,12 @@ ${notesText()}`;
     setTimeout(() => { fitViewport(); scrollBottom(); }, 300);
   });
   $('#textInput').addEventListener('blur', () => {
-    document.body.classList.remove('typing');
-    setTimeout(fitViewport, 300);
+    // 稍等一下再恢复顶部进度，免得刚点按钮的一瞬间页面跳动、点偏
+    setTimeout(() => {
+      if (document.activeElement === $('#textInput')) return;
+      document.body.classList.remove('typing');
+      fitViewport();
+    }, 250);
   });
   $('#textInput').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && window.matchMedia('(pointer: fine)').matches) {
@@ -1664,17 +1814,24 @@ ${notesText()}`;
     if (line) { line.textContent = tip; line.classList.add('on'); }
   };
   $('#records').addEventListener('mouseover', showTip);
-  $('#records').addEventListener('click', (e) => {
+  $('#records').addEventListener('click', async (e) => {
     showTip(e);
     const d = e.target.dataset;
     if (d.range != null) { statRange = +d.range; renderStats(); return; }
     if (d.day) { viewDate = shiftDate(viewDate, +d.day); renderStats(); return; }
     const day = days[viewDate];
-    if (d.delFood && day && confirm('删除这条饮食记录？')) {
+    if (d.delFood && day && await uiConfirm('删除这条饮食记录？', '删除')) {
       day.foods = day.foods.filter((f) => f.id !== d.delFood); tombstone(d.delFood);
-    } else if (d.delEx && day && confirm('删除这条运动记录？')) {
+    } else if (d.delEx && day && await uiConfirm('删除这条运动记录？', '删除')) {
       day.exercises = day.exercises.filter((x) => x.id !== d.delEx); tombstone(d.delEx);
-    } else if (d.delBody && confirm('删除这条身体数据？')) {
+    } else if (d.editSteps) {
+      // 步数记错了：改成正确的数（填 0 就是清空）
+      const v = await uiDialog({ text: `${md(viewDate)} 的步数改成多少？（填 0 就是清空）`, ok: '保存', cancel: '取消', input: String(round(num(days[viewDate]?.steps))) });
+      if (v == null || !/^\d+$/.test(v.trim())) return;
+      const dd = getDay(viewDate);
+      dd.steps = num(v) > 0 ? round(v) : null;
+      dd.stepsAt = Date.now();
+    } else if (d.delBody && await uiConfirm('删除这条身体数据？', '删除')) {
       body = body.filter((b) => b.id !== d.delBody); tombstone(d.delBody);
     } else return;
     changed();
@@ -1687,8 +1844,8 @@ ${notesText()}`;
   window.addEventListener('online', () => scheduleSync(300));
   setInterval(() => { renderSummary(); scheduleSync(0); }, 5 * 60 * 1000);
 
-  $('#logoutBtn').addEventListener('click', () => {
-    if (confirm('退出登录？（记录不会删除）')) window.HZ_AUTH.logout();
+  $('#logoutBtn').addEventListener('click', async () => {
+    if (await uiConfirm('退出登录？（记录不会删除）', '退出')) window.HZ_AUTH.logout();
   });
 
   // 启动：先登录
@@ -1697,9 +1854,11 @@ ${notesText()}`;
     if (payload) {
       ['apiKey', 'ghToken', 'ghRepo'].forEach((k) => { if (payload[k]) secrets[k] = payload[k]; });
       // 家人在电脑上预先准备好的个人资料
-      if (payload.settings && typeof payload.settings === 'object') {
+      // 只在这台设备第一次登录时用一次；时间记成最早，云端/设置里改过的资料不会被覆盖
+      if (payload.settings && typeof payload.settings === 'object' && !meta.profileApplied) {
         settings = { ...settings, ...payload.settings };
-        meta.settingsUpdatedAt = Date.now();
+        meta.settingsUpdatedAt = Math.min(meta.settingsUpdatedAt || 1, 1);
+        meta.profileApplied = true;
       }
       // 首次体测等基线数据（固定 id，重复登录不会重复添加）
       if (Array.isArray(payload.body)) {

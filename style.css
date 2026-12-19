@@ -151,14 +151,6 @@ img.whale-full { width: 100%; height: auto; display: block; }
 .msg img.thumb[src^='img/'] { border: none; max-width: 140px; border-radius: 0; }
 .msg img.sticker { width: 132px; height: auto; margin-top: 8px; border-radius: 12px; border: 1px solid var(--line); background: #fff; }
 .msg-meta { display: flex; gap: 10px; align-items: center; margin-top: 4px; font-size: .72rem; color: var(--muted); }
-.speak-btn {
-  border: 1px solid var(--line);
-  background: var(--card);
-  color: var(--muted);
-  border-radius: 999px;
-  padding: 1px 12px;
-  font-size: .8rem;
-}
 .logged {
   margin-top: 6px;
   font-size: .82rem;
@@ -428,3 +420,18 @@ body.typing .summary { display: none; }
 .note-list li span { flex: 1; }
 .note-list button { border: none; background: none; color: var(--muted); font-size: .9rem; padding: 0 4px; cursor: pointer; }
 .note-list .empty { color: var(--muted); }
+
+/* 大字提示框 */
+.ui-dialog { border: none; border-radius: 16px; padding: 22px 20px 16px; width: min(88vw, 380px); box-shadow: 0 10px 40px rgba(20, 24, 40, .25); }
+.ui-dialog::backdrop { background: rgba(20, 24, 40, .4); }
+.ui-dialog p { font-size: 1.05rem; line-height: 1.6; margin: 0 0 16px; white-space: pre-wrap; }
+.ui-dialog input { width: 100%; font-size: 1.1rem; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 14px; box-sizing: border-box; }
+.ui-btns { display: flex; gap: 10px; justify-content: flex-end; }
+.ui-btns button { font-size: 1rem; padding: 10px 18px; border-radius: 10px; min-width: 84px; }
+.ui-btns .primary-btn { background: var(--accent); color: #fff; border: none; }
+/* 点图放大 */
+.lightbox { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, .88); display: flex; align-items: center; justify-content: center; }
+.lightbox img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.msg.user img.thumb, .msg img.thumb:not([src^='img/']) { cursor: zoom-in; }
+/* 发送失败后的“重新发送” */
+.retry-btn { margin-top: 6px; align-self: flex-start; border: 1px solid var(--accent); color: var(--accent); background: #fff; border-radius: 10px; padding: 8px 14px; font-size: .95rem; cursor: pointer; }
