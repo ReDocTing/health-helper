@@ -30,7 +30,7 @@
   // 只留在本机、永远不上传的
   const DEFAULT_SECRETS = { apiKey: '', ghToken: '', ghRepo: '' };
   const MAX_MSGS = 3000;
-  const WEB_VERSION = '1.3.3';   // 网页版本号（由 tools/bump-version.mjs 维护）
+  const WEB_VERSION = '1.3.4';   // 网页版本号（由 tools/bump-version.mjs 维护）
   const KEEP_MONTHS = 3;         // 普通话题：最后一次对话后保留 3 个月
 
   const load = (k, d) => {
@@ -614,7 +614,9 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
   const systemPrompt = (ch) => (ch === 'daily' ? dailyPrompt() : healthPrompt());
 
   function historyMessages(convId, excludeId) {
-    const recent = msgs.filter((m) => !m.error && m.conv === convId && m.id !== excludeId).slice(-10);
+    // 以前空回复时留下的“走神了”不算正常对话，别再发给 DeepSeek
+    const recent = msgs.filter((m) => !m.error && m.conv === convId && m.id !== excludeId
+      && m.text !== '我刚才走神了，没听清，您再说一遍好吗？').slice(-10);
     return recent.map((m) => {
       if (m.role === 'user') {
         const n = (m.images || []).length || m.imgCount || 0;
@@ -636,7 +638,7 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
       model: settings.model || 'deepseek-flash',
       messages: [{ role: 'system', content: systemPrompt(ch) }, ...historyMessages(convId, excludeId), { role: 'user', content }],
       temperature: 0.6,
-      max_tokens: 2000,
+      max_tokens: 3000,
     };
     const url = (settings.baseUrl || 'https://api.deepseek.com').replace(/\/+$/, '') + '/chat/completions';
 
@@ -663,18 +665,42 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
       throw err;
     }
     const data = await res.json();
-    return parseResult((data?.choices?.[0]?.message?.content || '').trim());
+    const choice = data?.choices?.[0] || {};
+    let raw = (choice.message?.content || '').trim();
+    let finish = choice.finish_reason || '';
+    // DeepSeek 的 JSON 模式偶尔会返回空内容（官方文档里也提到），内容一长更容易遇到。
+    // 遇到空回复就自动再要一次：这次不用 JSON 模式、给更多长度。
+    if (!raw) {
+      const res2 = await doFetch({ ...baseBody, max_tokens: 6000 });
+      if (res2.ok) {
+        const c2 = (await res2.json())?.choices?.[0] || {};
+        raw = (c2.message?.content || '').trim();
+        finish = c2.finish_reason || finish;
+      }
+    }
+    if (!raw) {
+      const err = new Error(`回复是空的（${finish || '无原因'}）`);
+      err.empty = true;
+      throw err;
+    }
+    return parseResult(raw);
   }
 
   function parseResult(raw) {
-    if (!raw) return { reply: '我刚才走神了，没听清，您再说一遍好吗？' };
     const tryParse = (s) => { try { return JSON.parse(s); } catch { return null; } };
     let obj = tryParse(raw);
     if (!obj) {
       const m = raw.replace(/```(json)?/g, '').match(/\{[\s\S]*\}/);
       if (m) obj = tryParse(m[0]);
     }
-    return obj && typeof obj === 'object' ? obj : { reply: raw };
+    if (obj && typeof obj === 'object') return obj;
+    // 回复太长被截断、JSON 不完整：至少把“reply”那段话取出来，别把一堆代码显示给用户
+    const rm = raw.match(/"reply"\s*:\s*"((?:[^"\\]|\\.)*)/);
+    if (rm) {
+      const text = tryParse(`"${rm[1]}"`) || rm[1];
+      return { reply: `${text}\n（这次内容太长没说完，记录可能没记上，可以分两次发。）` };
+    }
+    return { reply: raw };
   }
 
   // =====================================================================
@@ -799,6 +825,7 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
       else if (e.status === 402) tip = '大肥鱼没有 Token 吃白饭了（DeepSeek 余额不足），请孩子充一下值。';
       else if (e.status === 429) tip = '到饭点了，服务器繁忙，请稍后再试~（大肥鱼扒两口饭就回来，等一分钟再发）';
       else if (e.name === 'AbortError') tip = '大肥鱼好像走神去吃白饭了，请再发一次。';
+      else if (e.empty) tip = '大肥鱼刚才走神了，没接上话，这条没记上。请再发一次。';
       const errSticker = e.status === 429 || e.status === 402 ? 'hungry' : null;
       pushMsg({ id: uid(), ch, conv, role: 'bot', error: true, sticker: errSticker, text: `${tip}\n（给家人看的错误信息：${e.message}）`, time: timeStr() });
       changed();
