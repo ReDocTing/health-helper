@@ -30,7 +30,7 @@
   // 只留在本机、永远不上传的
   const DEFAULT_SECRETS = { apiKey: '', ghToken: '', ghRepo: '' };
   const MAX_MSGS = 3000;
-  const WEB_VERSION = '1.3.4';   // 网页版本号（由 tools/bump-version.mjs 维护）
+  const WEB_VERSION = '1.3.5';   // 网页版本号（由 tools/bump-version.mjs 维护）
   const KEEP_MONTHS = 3;         // 普通话题：最后一次对话后保留 3 个月
 
   const load = (k, d) => {
@@ -486,8 +486,9 @@
   运动项目：${projText || '无'}`;
   }
 
-  function healthPrompt() {
-    const now = new Date();
+  // 每次附在用户消息前面的“当前数据”：今天的记录、最近几天、身体数据等（会变的内容都放这里，
+  // 固定的人设和规则放在 system 里，这样前面的内容每次都一样，DeepSeek 能走缓存，更快更省钱）
+  function healthContext() {
     const g = targets();
     const today = peekDay(dateKey());
     const t = totals(today);
@@ -506,15 +507,7 @@
     const bodyLines = shown.map((b, i) =>
       `  - ${b.date}${i === 0 ? '（第一次测量，作为对比基线）' : ''}：${bodyText(b)}${b.note ? '。备注：' + b.note : ''}`).join('\n') || '  （还没有）';
 
-    return `${personaText()}
-
-【这里是“个人健康”频道】
-你懂营养和运动健身。帮用户记录饮食和运动、解答身体健康方面的问题。核心目标是维持住肌肉、最好能增肌（50 岁以后肌肉流失会加快），同时保证安全。
-
-【每日目标】
-- 蛋白质 ${g.protein} 克（${settings.proteinPerKg} 克/公斤体重），尽量三餐平均，每餐 25–30 克优质蛋白（鸡蛋、牛奶、酸奶、豆腐豆浆、鱼虾、瘦肉、鸡肉）
-- 热量摄入约 ${g.kcal} 千卡（不用刻意节食，吃太少会掉肌肉）；活动消耗（运动 + 走路）建议约 ${g.burn} 千卡
-- 每天运动 ${g.exercise} 分钟以上；每周力量训练 ${g.strength} 次（如坐站起立、靠墙静蹲、提踵、弹力带、扶椅子抬腿、靠墙俯卧撑）；每天步数 ${g.steps} 步
+    return `${profileText()}
 
 【今天已记录】合计：${dayBrief(dateKey())}，蛋白质还差 ${Math.max(0, g.protein - round(t.protein))} 克
 饮食：
@@ -532,6 +525,23 @@ ${longTermBrief()}
 【身体数据（体脂秤等，按时间）】
 ${bodyLines}
 
+【以前用过的运动名称】${exNames}`;
+  }
+
+  function healthPrompt() {
+    const g = targets();
+    return `${personaText()}
+
+【这里是“个人健康”频道】
+你懂营养和运动健身。帮用户记录饮食和运动、解答身体健康方面的问题。核心目标是维持住肌肉、最好能增肌（50 岁以后肌肉流失会加快），同时保证安全。
+
+【每日目标】
+- 蛋白质 ${g.protein} 克（${settings.proteinPerKg} 克/公斤体重），尽量三餐平均，每餐 25–30 克优质蛋白（鸡蛋、牛奶、酸奶、豆腐豆浆、鱼虾、瘦肉、鸡肉）
+- 热量摄入约 ${g.kcal} 千卡（不用刻意节食，吃太少会掉肌肉）；活动消耗（运动 + 走路）建议约 ${g.burn} 千卡
+- 每天运动 ${g.exercise} 分钟以上；每周力量训练 ${g.strength} 次（如坐站起立、靠墙静蹲、提踵、弹力带、扶椅子抬腿、靠墙俯卧撑）；每天步数 ${g.steps} 步
+
+【数据从哪来】每条用户消息前面会自动附上【当前资料和记录】（用户资料、现在时间、今天已记录、最近7天、近30天、身体数据），那是系统给你的参考，不是用户说的话。对话历史里每条用户消息前标了发送时间，注意分清哪天说的。
+
 【你的任务】
 1. 从用户这条消息（文字或图片）里找出“新”的饮食、运动、步数、身体数据，估算后记录。已经在【今天已记录】里的不要重复记。
    - 饭菜照片：认出食物，按常见家庭份量估算重量、热量、蛋白质。
@@ -540,12 +550,13 @@ ${bodyLines}
    - 运动要拆成单个动作分别记，例如“深蹲3组每组10次、快走20分钟”记成两条。
      力量动作记组数 sets 和每组次数 reps（没说分组就 sets=1，reps=总次数），时长没说就按动作估算（如深蹲、坐站起立每10次约1分钟）。
      跑步/快走/骑车等记 minutes，说了距离就记 distance（公里）。
-     name 用常见的标准名称，同一个动作每次叫同一个名字，优先沿用以前用过的名称：${exNames}
+     name 用常见的标准名称，同一个动作每次叫同一个名字，优先沿用【以前用过的运动名称】里的名称。
    - 说的是“昨天”等非今天的事，也照记，但在回复里提一句。
 2. 用户说之前记错了、要改，把要删的记录 id 放进 remove_ids，再按正确的重新记。
 3. 回复（reply 字段）：
    - 用大肥鱼的口吻，亲切、口语化、多鼓励；${addressRule()}。
-   - 简短：一般不超过 150 字，分 2–4 小段，用换行分开。不要用 markdown 符号（不要 *、#、-、表格）。
+   - 平时简短：150 字左右，分 2–4 小段，用换行分开。用户发来很长的内容、问复杂的问题、或者要求详细算一算/讲清楚时，可以写长一些，分段、用“1. 2. 3.”编号把事情说完整。不要用 markdown 符号（不要 *、#、-、表格）。
+   - 用户要求“算一下总量”“接着算”时，按【今天已记录】和对话里说过的内容认真算，列出每样的蛋白质和热量，最后给合计。
    - 记录类消息：先肯定做得好的地方；再说今天进度（蛋白质还差多少克、运动/步数够不够、这周力量训练做了几次）；最后给 1 条具体、马上能做的建议（例如“晚饭加一个鸡蛋和一杯牛奶，大概能补 14 克蛋白质”，或“看电视时做 2 组坐站起立，每组 10 次”）。
    - 收到身体数据时，和之前比较肌肉量/体重的变化，肌肉稳住或增加要大力表扬；下降了要温和地说明原因和办法。
    - 健康问题（如血压、睡眠、膝盖疼、某种食物能不能吃）：用大白话讲清楚，给能做到的建议；拿不准或可能严重的，建议去医院看。数组留空。
@@ -589,9 +600,11 @@ sticker 是表情 key 或 null；steps 是今天的总步数（数字，没有�
 - 说话口语、温暖、简单，简单好懂；不要用 markdown 符号（*、#、表格）。
 - 涉及身体安全、钱财安全的事要认真，不开玩笑、不卖萌。
 
-【表情包】回复时可以在 sticker 字段里挑一个最贴合心情的表情（填 key），大约一半的回复配一个就好；说到身体不适、看病、防骗等严肃话题时不要配（填 null）。可选：${stickerList()}
+【表情包】回复时可以在 sticker 字段里挑一个最贴合心情的表情（填 key），大约一半的回复配一个就好；说到身体不适、看病、防骗等严肃话题时不要配（填 null）。可选：${stickerList()}`;
+  }
 
-【用户资料】性别：${settings.sex}；年龄：${settings.age}岁；身高：${settings.height}厘米；体重：${currentWeight()}公斤；健康情况：${settings.notes || '未填写'}
+  function profileText() {
+    return `【用户资料】性别：${settings.sex}；年龄：${settings.age}岁；身高：${settings.height}厘米；体重：${currentWeight()}公斤；健康情况：${settings.notes || '未填写'}
 【现在时间】${dateKey()} ${timeStr()} 星期${WEEK[new Date().getDay()]}`;
   }
 
@@ -603,8 +616,10 @@ sticker 是表情 key 或 null；steps 是今天的总步数（数字，没有�
 - 耐心、准确地回答；不知道或拿不准就老实说，不要编。
 - 需要步骤的，用“1. 2. 3.”编号，每步一行，步骤要具体到点哪里。
 - 涉及转账、借钱、陌生电话短信链接、中奖、保健品推销的，一定提醒防骗，先问问孩子。
-- 一般不超过 200 字。
-- 如果用户在这里顺口说了吃了什么、做了什么运动、体脂秤数据，也照样帮忙记下来（填进下面的数组），并告诉用户记好了。今天到目前：${dayBrief(dateKey())}。
+- 平时 200 字左右；用户发来很长的内容（比如一大段文章、聊天记录、说明书）或要求详细讲解时，可以写长一些，分段说清楚，先说结论。
+- 这是一段连续的对话，要接着前面聊过的内容回答，记得之前说过的事。
+- 每条用户消息前面会自动附上【当前资料和记录】，那是系统给你的参考，不是用户说的话。
+- 如果用户在这里顺口说了吃了什么、做了什么运动、体脂秤数据，也照样帮忙记下来（填进下面的数组），并告诉用户记好了。
 
 【输出格式】只输出一个 json 对象，不要输出别的内容：
 {"reply": "大肥鱼的回复", "foods": [], "exercises": [], "steps": null, "body": null, "remove_ids": [], "sticker": null}
@@ -612,39 +627,55 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
   }
 
   const systemPrompt = (ch) => (ch === 'daily' ? dailyPrompt() : healthPrompt());
+  const contextText = (ch) => (ch === 'daily' ? `${profileText()}\n【今天到目前】${dayBrief(dateKey())}` : healthContext());
 
+  // 对话历史：像正常聊天一样把前面的对话都带上（从最近往前，按字数预算，最多约 6 万字）
+  const HISTORY_CHARS = 60000;
+  const OLD_EMPTY_REPLY = '我刚才走神了，没听清，您再说一遍好吗？';
   function historyMessages(convId, excludeId) {
-    // 以前空回复时留下的“走神了”不算正常对话，别再发给 DeepSeek
-    const recent = msgs.filter((m) => !m.error && m.conv === convId && m.id !== excludeId
-      && m.text !== '我刚才走神了，没听清，您再说一遍好吗？').slice(-10);
-    return recent.map((m) => {
+    const list = msgs.filter((m) => !m.error && m.conv === convId && m.id !== excludeId && m.text !== OLD_EMPTY_REPLY);
+    const out = [];
+    let used = 0;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const m = list[i];
+      let item;
       if (m.role === 'user') {
         const n = (m.images || []).length || m.imgCount || 0;
-        return { role: 'user', content: `${n ? `[发了${n}张图片] ` : ''}${m.text || ''}`.trim() || '[图片]' };
+        const when = m.date ? `（${m.date.slice(5).replace('-', '月')}日 ${m.time || ''}）` : '';
+        item = { role: 'user', content: `${when}${n ? `[发了${n}张图片] ` : ''}${m.text || ''}`.trim() || '[图片]' };
+      } else {
+        item = { role: 'assistant', content: JSON.stringify({ reply: m.text, note: logSummaryText(m.logged) }) };
       }
-      return { role: 'assistant', content: JSON.stringify({ reply: m.text, note: logSummaryText(m.logged) }) };
-    });
+      used += item.content.length;
+      if (used > HISTORY_CHARS && out.length) break;
+      out.unshift(item);
+    }
+    // 第一条要是用户说的话
+    while (out.length && out[0].role !== 'user') out.shift();
+    return out;
   }
 
   // =====================================================================
   // 调用 DeepSeek
   // =====================================================================
   async function callDeepSeek(userText, images, ch, excludeId, convId) {
+    const said = userText || (images.length ? (ch === 'daily' ? '请帮我看看这张图片。' : '请看图片，帮我记录。') : '');
+    const text = `【当前资料和记录（系统自动附上，供参考）】\n${contextText(ch)}\n\n【用户这条消息】\n${said}`;
     const content = images.length
-      ? [{ type: 'text', text: userText || (ch === 'daily' ? '请帮我看看这张图片。' : '请看图片，帮我记录。') }, ...images.map((u) => ({ type: 'image_url', image_url: { url: u } }))]
-      : userText;
+      ? [{ type: 'text', text }, ...images.map((u) => ({ type: 'image_url', image_url: { url: u } }))]
+      : text;
 
     const baseBody = {
       model: settings.model || 'deepseek-flash',
       messages: [{ role: 'system', content: systemPrompt(ch) }, ...historyMessages(convId, excludeId), { role: 'user', content }],
       temperature: 0.6,
-      max_tokens: 3000,
+      max_tokens: 4000,
     };
     const url = (settings.baseUrl || 'https://api.deepseek.com').replace(/\/+$/, '') + '/chat/completions';
 
     const doFetch = async (bodyObj) => {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 120000);
+      const timer = setTimeout(() => ctrl.abort(), 180000);
       try {
         return await fetch(url, {
           method: 'POST',
@@ -671,7 +702,7 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
     // DeepSeek 的 JSON 模式偶尔会返回空内容（官方文档里也提到），内容一长更容易遇到。
     // 遇到空回复就自动再要一次：这次不用 JSON 模式、给更多长度。
     if (!raw) {
-      const res2 = await doFetch({ ...baseBody, max_tokens: 6000 });
+      const res2 = await doFetch({ ...baseBody, max_tokens: 8000 });
       if (res2.ok) {
         const c2 = (await res2.json())?.choices?.[0] || {};
         raw = (c2.message?.content || '').trim();
@@ -784,6 +815,10 @@ foods 格式：{"name","amount","meal":"早餐|午餐|晚餐|加餐","kcal","pro
     const text = (textOverride ?? input.value).trim();
     const imgs = pending.slice();
     if (!text && !imgs.length) return;
+    if (text.length > 30000) {
+      alert(`这段内容有 ${text.length} 个字，太长了，大肥鱼一次看不完。请分成几次发（每次 3 万字以内）。`);
+      return;
+    }
 
     if (!secrets.apiKey) {
       alert('还没有设置 DeepSeek 的 API Key，请家人在“设置”里填写。');

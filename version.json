@@ -1,6 +1,6 @@
 {
-  "web": "1.3.4",
+  "web": "1.3.5",
   "apk": 4,
   "apkUrl": "https://github.com/ReDocTing/health-helper/releases/latest/download/dafeiyu-health.apk",
-  "notes": "修复偶尔回复“走神了”"
+  "notes": "大肥鱼记得更多前面的对话，长内容也能处理"
 }
