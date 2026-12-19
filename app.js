@@ -30,7 +30,7 @@
   // 只留在本机、永远不上传的
   const DEFAULT_SECRETS = { apiKey: '', ghToken: '', ghRepo: '' };
   const MAX_MSGS = 3000;
-  const WEB_VERSION = '1.3.7';   // 网页版本号（由 tools/bump-version.mjs 维护）
+  const WEB_VERSION = '1.3.8';   // 网页版本号（由 tools/bump-version.mjs 维护）
   const KEEP_MONTHS = 3;         // 普通话题：最后一次对话后保留 3 个月
 
   const load = (k, d) => {
@@ -78,9 +78,9 @@
   }
   // 资料修正（2026-12-16）：用户 50 岁，之前默认值 70 不对
   if (!meta.ageFixed) {
-    if (!settings.age || num0(settings.age) === 70) settings.age = 50; // 只改旧的错误默认值 70
+    // 只改旧的错误默认值 70；真的改了才更新时间，不然新设备的默认资料会带着新时间把云端真实资料盖掉
+    if (num0(settings.age) === 70) { settings.age = 50; meta.settingsUpdatedAt = Date.now(); }
     meta.ageFixed = true;
-    meta.settingsUpdatedAt = Date.now();
   }
 
   function persistAll() {
@@ -132,6 +132,8 @@
       if (input != null) inp.focus();
     });
   }
+  // “取消”不是提交按钮，这样在输入框里按回车 / 键盘上的“完成”就是“确定”
+  document.getElementById('uiCancel').addEventListener('click', () => document.getElementById('uiDialog').close('cancel'));
   const uiAlert = (text) => uiDialog({ text });
   const uiConfirm = (text, ok = '确定') => uiDialog({ text, ok, cancel: '取消' });
   window.uiAlert = uiAlert;
@@ -745,7 +747,11 @@ ${notesRules()}`;
     let used = 0;
     let start = items.length;
     while (start > 0 && used + items[start - 1].content.length <= HISTORY_CHARS) { used += items[start - 1].content.length; start--; }
-    if (start > 0) start = Math.min(items.length, Math.ceil(start / 40) * 40);
+    if (start > 0) {
+      const aligned = Math.ceil(start / 40) * 40;
+      // 最近几条里有很长的内容时，取整后可能一条都不剩，那就不取整（宁可这次缓存不命中，也不能把刚聊的忘了）
+      if (items.length - aligned >= 6) start = aligned;
+    }
     const out = items.slice(start);
     // 第一条要是用户说的话
     while (out.length && out[0].role !== 'user') out.shift();
@@ -1746,7 +1752,15 @@ ${notesRules()}`;
       [rid, m.retryOf].forEach((id) => { if (id) tombstone(id); });
       msgs = msgs.filter((x) => x.id !== rid && x.id !== m.retryOf);
       retryImgs.delete(rid);
-      if (m.retryImgCount && !imgs.length && !m.retryText) { renderMessages(); uiAlert('图片需要重新选一下再发。'); return; }
+      if (m.retryImgCount && !imgs.length) {
+        // 页面刷新过，原来的图片已经没了：把文字放回输入框，请用户重新选图再发
+        const input = $('#textInput');
+        if (m.retryText) { input.value = m.retryText; autoGrow(); }
+        changed();
+        renderMessages();
+        uiAlert(`原来的${m.retryImgCount}张图片需要重新选一下。${m.retryText ? '\n文字已经放回输入框了，' : '\n'}点 📷 选好图片再点“发送”。`);
+        return;
+      }
       pending = imgs;
       renderPreview();
       send(m.retryText);
@@ -1855,7 +1869,7 @@ ${notesRules()}`;
       ['apiKey', 'ghToken', 'ghRepo'].forEach((k) => { if (payload[k]) secrets[k] = payload[k]; });
       // 家人在电脑上预先准备好的个人资料
       // 只在这台设备第一次登录时用一次；时间记成最早，云端/设置里改过的资料不会被覆盖
-      if (payload.settings && typeof payload.settings === 'object' && !meta.profileApplied) {
+      if (payload.settings && typeof payload.settings === 'object' && !meta.profileApplied && !meta.settingsUpdatedAt) {
         settings = { ...settings, ...payload.settings };
         meta.settingsUpdatedAt = Math.min(meta.settingsUpdatedAt || 1, 1);
         meta.profileApplied = true;
