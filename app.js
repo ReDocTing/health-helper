@@ -30,7 +30,7 @@
   // 只留在本机、永远不上传的
   const DEFAULT_SECRETS = { apiKey: '', ghToken: '', ghRepo: '' };
   const MAX_MSGS = 3000;
-  const WEB_VERSION = '1.3.9';   // 网页版本号（由 tools/bump-version.mjs 维护）
+  const WEB_VERSION = '1.3.10';   // 网页版本号（由 tools/bump-version.mjs 维护）
   const KEEP_MONTHS = 3;         // 普通话题：最后一次对话后保留 3 个月
 
   const load = (k, d) => {
@@ -258,7 +258,7 @@
     </div>`;
   }
 
-  // 热量三格：摄入 / 静态消耗（躺着不动一天也会烧掉的）/ 额外消耗（运动 + 走路）
+  // 热量三格：摄入（用户自己发的饮食）/ 基础消耗（躺着不动一天也会烧掉的）/ 额外消耗（运动 + 走路，直接写还差多少）
   const kcalCell = (cls, label, value, tail) =>
     `<div class="kc ${cls}"><small><i></i>${label}</small><div><b>${round(value)}</b><small>${tail}</small></div></div>`;
 
@@ -266,14 +266,15 @@
     const now = new Date();
     const t = totals(peekDay(dateKey()));
     const g = targets();
+    const needBurn = Math.max(0, round(g.burn) - round(t.burn)); // 今天还要靠运动、走路消耗多少
     $('#summary').innerHTML = `
       ${kcalRing(t, g)}
       <div class="sm-right">
         <div class="sm-top"><span>${now.getMonth() + 1}月${now.getDate()}日 周${WEEK[now.getDay()]}</span><span>💪 力量 ${strengthDaysIn(dateKey(), 7)}/${g.strength}</span></div>
         <div class="kc-line">
           ${kcalCell('in', '摄入(千卡)', t.kcal, `/${round(g.kcal)}`)}
-          ${kcalCell('rest', '静态消耗', g.rest, '/天')}
-          ${kcalCell('out', '额外消耗', t.burn, `/${round(g.burn)}`)}
+          ${kcalCell('rest', '基础消耗', g.rest, '/天')}
+          ${kcalCell('out', needBurn > 0 ? `额外 还差${needBurn}` : '额外 已达标', t.burn, `/${round(g.burn)}`)}
         </div>
         <div class="meters">
           ${meter('蛋白质(克)', t.protein, g.protein)}
@@ -630,7 +631,7 @@ ${bodyLines}
     const g = targets();
     return `【每日目标】
 - 蛋白质 ${g.protein} 克（${settings.proteinPerKg} 克/公斤体重），尽量三餐平均，每餐 25–30 克优质蛋白（鸡蛋、牛奶、酸奶、豆腐豆浆、鱼虾、瘦肉、鸡肉）
-- 热量摄入约 ${g.kcal} 千卡（不用刻意节食，吃太少会掉肌肉）；静态消耗（基础代谢，躺着不动一天也会烧掉的）约 ${g.rest} 千卡；额外消耗（运动 + 走路）建议约 ${g.burn} 千卡。说到消耗时把静态和额外分开讲，别混在一起
+- 热量摄入约 ${g.kcal} 千卡（不用刻意节食，吃太少会掉肌肉）；基础消耗（基础代谢，躺着不动一天也会烧掉的）约 ${g.rest} 千卡；额外消耗（运动 + 走路）建议约 ${g.burn} 千卡。说到消耗时把基础和额外分开讲，别混在一起，并说清今天额外还差多少
 - 每天运动 ${g.exercise} 分钟以上；每周力量训练 ${g.strength} 次（如坐站起立、靠墙静蹲、提踵、弹力带、扶椅子抬腿、靠墙俯卧撑）；每天步数 ${g.steps} 步`;
   }
 
