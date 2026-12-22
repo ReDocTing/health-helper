@@ -30,7 +30,7 @@
   // 只留在本机、永远不上传的
   const DEFAULT_SECRETS = { apiKey: '', ghToken: '', ghRepo: '' };
   const MAX_MSGS = 3000;
-  const WEB_VERSION = '1.3.12';   // 网页版本号（由 tools/bump-version.mjs 维护）
+  const WEB_VERSION = '1.3.13';   // 网页版本号（由 tools/bump-version.mjs 维护）
   const KEEP_MONTHS = 3;         // 普通话题：最后一次对话后保留 3 个月
 
   const load = (k, d) => {
@@ -239,22 +239,18 @@
     </div>`;
   }
 
-  // 热量小圆环：外圈绿 = 摄入 / 总消耗，内圈 = 总消耗的构成（浅蓝基础、深蓝额外），中间是总消耗 = 基础 + 额外
-  function kcalRing(t, g) {
-    const arc = (r, value, goal, cls) => {
-      const C = 2 * Math.PI * r;
-      const pct = goal > 0 ? Math.min(1, value / goal) : 0;
-      return `<circle cx="60" cy="60" r="${r}" class="kr-bg ${cls}"/>
-        <circle cx="60" cy="60" r="${r}" class="kr-fg ${cls}" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct)}"/>`;
-    };
-    const total = round(g.rest) + round(t.burn);
+  // 额外消耗圆环：从 0 开始，随用户发的运动和步数往上涨。没有目标，300 千卡只是画满一圈的刻度
+  const RING_FULL = 300;
+  function burnRing(t) {
+    const C = 2 * Math.PI * 50;
+    const pct = Math.min(1, t.burn / RING_FULL);
     return `<div class="kr">
-      <svg viewBox="0 0 120 120">${arc(53, t.kcal, total, 'in')}${arc(40, t.burn, total, 'out')}</svg>
-      <div class="kr-in"><small>总消耗</small><b>${total}</b></div>
+      <svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="50" class="kr-bg"/>${pct > 0 ? `<circle cx="60" cy="60" r="50" class="kr-fg" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct)}"/>` : ''}</svg>
+      <div class="kr-in"><small>额外消耗</small><b>${round(t.burn)}</b><small>千卡</small></div>
     </div>`;
   }
 
-  // 热量三格：摄入（用户自己发的饮食）/ 基础消耗（躺着不动一天也会烧掉的）/ 额外消耗（用户自己发的运动 + 走路）
+  // 热量三格：摄入（用户自己发的饮食）/ 基础消耗（躺着不动一天也会烧掉的）/ 总消耗（基础 + 额外）
   const kcalCell = (cls, label, value, tail) =>
     `<div class="kc ${cls}"><small><i></i>${label}</small><div><b>${round(value)}</b><small>${tail}</small></div></div>`;
 
@@ -263,13 +259,13 @@
     const t = totals(peekDay(dateKey()));
     const g = targets();
     $('#summary').innerHTML = `
-      ${kcalRing(t, g)}
+      ${burnRing(t)}
       <div class="sm-right">
         <div class="sm-top"><span>${now.getMonth() + 1}月${now.getDate()}日 周${WEEK[now.getDay()]}</span><span>💪 力量 ${strengthDaysIn(dateKey(), 7)}/${g.strength}</span></div>
         <div class="kc-line">
           ${kcalCell('in', '摄入', t.kcal, '千卡')}
           ${kcalCell('rest', '基础消耗', g.rest, '/天')}
-          ${kcalCell('out', '额外消耗', t.burn, '千卡')}
+          ${kcalCell('total', '总消耗', round(g.rest) + round(t.burn), '千卡')}
         </div>
         <div class="meters">
           ${meter('蛋白质(克)', t.protein, g.protein)}

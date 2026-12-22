@@ -1,6 +1,6 @@
 {
-  "web": "1.3.12",
+  "web": "1.3.13",
   "apk": 4,
   "apkUrl": "https://github.com/ReDocTing/health-helper/releases/latest/download/dafeiyu-health.apk",
-  "notes": "额外消耗只显示自己填的数，不再有目标"
+  "notes": "圆圈只显示额外消耗，从 0 开始"
 }
