@@ -30,7 +30,7 @@
   // 只留在本机、永远不上传的
   const DEFAULT_SECRETS = { apiKey: '', ghToken: '', ghRepo: '' };
   const MAX_MSGS = 3000;
-  const WEB_VERSION = '1.3.14';   // 网页版本号（由 tools/bump-version.mjs 维护）
+  const WEB_VERSION = '1.3.15';   // 网页版本号（由 tools/bump-version.mjs 维护）
   const KEEP_MONTHS = 3;         // 普通话题：最后一次对话后保留 3 个月
 
   const load = (k, d) => {
@@ -1866,32 +1866,35 @@ ${notesRules()}`;
   $('#lightbox').addEventListener('click', () => $('#lightbox').classList.add('hidden'));
   $('#textInput').addEventListener('input', autoGrow);
 
-  // 手机打字时：收起顶部进度圆环，给聊天和输入框腾地方；键盘弹出后自动滚到最新消息
+  // 键盘弹出时：收起顶部进度，给聊天和输入框腾地方；键盘一收起就恢复显示。
+  // 安卓上收起键盘后输入框仍是选中状态，所以不能看“有没有选中”，要看页面高度是不是被键盘占掉了一截
   const touchDevice = window.matchMedia('(pointer: coarse)').matches;
+  const viewH = () => Math.round(window.visualViewport ? window.visualViewport.height : window.innerHeight);
+  let fullH = 0;  // 没有键盘时的高度（同一屏幕宽度下见过的最大值）
+  let fullW = 0;
+  let kbTimer = 0;
+  function setKeyboard(open) {
+    if (document.body.classList.contains('kb-open') === open) return;
+    const v = $('#chatView');
+    const nearBottom = v.scrollHeight - v.scrollTop - v.clientHeight < 200;
+    document.body.classList.toggle('kb-open', open);
+    if (open || nearBottom) scrollBottom();
+  }
   function fitViewport() {
-    const vv = window.visualViewport;
-    if (!vv) return;
+    const h = viewH();
+    if (window.innerWidth !== fullW) { fullW = window.innerWidth; fullH = 0; } // 横竖屏切换，重新量
+    fullH = Math.max(fullH, h);
     // 有的浏览器键盘弹出时不缩短页面，这里按“看得见的高度”来定页面高度
-    document.documentElement.style.setProperty('--app-h', Math.round(vv.height) + 'px');
-    if (document.body.classList.contains('typing')) { window.scrollTo(0, 0); scrollBottom(); }
+    if (window.visualViewport) document.documentElement.style.setProperty('--app-h', h + 'px');
+    const open = touchDevice && document.activeElement === $('#textInput') && fullH - h > 120;
+    clearTimeout(kbTimer);
+    if (open) { setKeyboard(true); window.scrollTo(0, 0); scrollBottom(); }
+    else kbTimer = setTimeout(() => setKeyboard(false), 120); // 稍等一下，免得刚点“发送”时页面跳动、点偏
   }
-  if (window.visualViewport) {
-    window.visualViewport.addEventListener('resize', fitViewport);
-    fitViewport();
-  }
-  $('#textInput').addEventListener('focus', () => {
-    if (!touchDevice) return;
-    document.body.classList.add('typing');
-    setTimeout(() => { fitViewport(); scrollBottom(); }, 300);
-  });
-  $('#textInput').addEventListener('blur', () => {
-    // 稍等一下再恢复顶部进度，免得刚点按钮的一瞬间页面跳动、点偏
-    setTimeout(() => {
-      if (document.activeElement === $('#textInput')) return;
-      document.body.classList.remove('typing');
-      fitViewport();
-    }, 250);
-  });
+  (window.visualViewport || window).addEventListener('resize', fitViewport);
+  fitViewport();
+  $('#textInput').addEventListener('focus', () => { if (touchDevice) setTimeout(() => { fitViewport(); scrollBottom(); }, 300); });
+  $('#textInput').addEventListener('blur', () => setTimeout(fitViewport, 150));
   $('#textInput').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && window.matchMedia('(pointer: fine)').matches) {
       e.preventDefault();

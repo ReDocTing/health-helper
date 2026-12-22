@@ -381,7 +381,7 @@ legend { font-weight: 700; padding: 0 0 2px; float: left; width: 100%; }
 .update-banner button[data-up="close"] { background: transparent; color: var(--accent); padding: 4px 6px; }
 
 /* 手机打字时收起今日进度，给聊天腾地方 */
-body.typing .summary { display: none; }
+body.kb-open .summary { display: none; }
 
 /* 今日进度（精简版）：左边热量小圆环，右边日期、摄入/消耗、三格小进度 */
 .summary { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 8px 14px; }
