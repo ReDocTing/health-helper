@@ -30,7 +30,7 @@
   // 只留在本机、永远不上传的
   const DEFAULT_SECRETS = { apiKey: '', ghToken: '', ghRepo: '' };
   const MAX_MSGS = 3000;
-  const WEB_VERSION = '1.3.8';   // 网页版本号（由 tools/bump-version.mjs 维护）
+  const WEB_VERSION = '1.3.9';   // 网页版本号（由 tools/bump-version.mjs 维护）
   const KEEP_MONTHS = 3;         // 普通话题：最后一次对话后保留 3 个月
 
   const load = (k, d) => {
@@ -159,12 +159,20 @@
     return b ? num(b.weight) : num(settings.weight) || 55;
   };
 
-  function targets() {
-    const w = currentWeight();
+  // 静态消耗（基础代谢）：优先用最近一次体测的实测值，没有才按身高体重年龄估算（Mifflin-St Jeor）
+  function restingKcal() {
+    const b = [...body].reverse().find((x) => num(x.bmr) >= 600 && num(x.bmr) <= 3500);
+    if (b) return round(b.bmr);
     const h = num(settings.height) || 158;
     const a = num(settings.age) || 50;
-    const bmr = 10 * w + 6.25 * h - 5 * a + (settings.sex === '男' ? 5 : -161); // Mifflin-St Jeor
+    return round(10 * currentWeight() + 6.25 * h - 5 * a + (settings.sex === '男' ? 5 : -161));
+  }
+
+  function targets() {
+    const w = currentWeight();
+    const bmr = restingKcal();
     return {
+      rest: bmr,
       protein: Math.round(w * (num(settings.proteinPerKg) || 1.2)),
       kcal: Math.round((bmr * 1.4) / 50) * 50,
       exercise: num(settings.exerciseGoal) || 30,
@@ -234,7 +242,7 @@
     </div>`;
   }
 
-  // 热量小圆环：外圈绿 = 摄入 / 推荐摄入，内圈蓝 = 活动消耗 / 推荐消耗，中间是还可以吃多少
+  // 热量小圆环：外圈绿 = 摄入 / 推荐摄入，内圈蓝 = 额外消耗（运动 + 走路）/ 推荐量，中间是还可以吃多少
   function kcalRing(t, g) {
     const arc = (r, value, goal, cls) => {
       const C = 2 * Math.PI * r;
@@ -250,6 +258,10 @@
     </div>`;
   }
 
+  // 热量三格：摄入 / 静态消耗（躺着不动一天也会烧掉的）/ 额外消耗（运动 + 走路）
+  const kcalCell = (cls, label, value, tail) =>
+    `<div class="kc ${cls}"><small><i></i>${label}</small><div><b>${round(value)}</b><small>${tail}</small></div></div>`;
+
   function renderSummary() {
     const now = new Date();
     const t = totals(peekDay(dateKey()));
@@ -259,8 +271,9 @@
       <div class="sm-right">
         <div class="sm-top"><span>${now.getMonth() + 1}月${now.getDate()}日 周${WEEK[now.getDay()]}</span><span>💪 力量 ${strengthDaysIn(dateKey(), 7)}/${g.strength}</span></div>
         <div class="kc-line">
-          <span class="kc in"><i></i>摄入 <b>${round(t.kcal)}</b><small>/${round(g.kcal)}</small></span>
-          <span class="kc out"><i></i>消耗 <b>${round(t.burn)}</b><small>/${round(g.burn)}</small></span>
+          ${kcalCell('in', '摄入(千卡)', t.kcal, `/${round(g.kcal)}`)}
+          ${kcalCell('rest', '静态消耗', g.rest, '/天')}
+          ${kcalCell('out', '额外消耗', t.burn, `/${round(g.burn)}`)}
         </div>
         <div class="meters">
           ${meter('蛋白质(克)', t.protein, g.protein)}
@@ -522,7 +535,7 @@
   // =====================================================================
   function dayBrief(key) {
     const t = totals(peekDay(key));
-    return `蛋白质${round(t.protein)}克，摄入热量${round(t.kcal)}千卡，活动消耗约${round(t.burn)}千卡，运动${round(t.exMin)}分钟（力量${round(t.strengthMin)}分钟），步数${t.steps ? round(t.steps) : '未记录'}`;
+    return `蛋白质${round(t.protein)}克，摄入热量${round(t.kcal)}千卡，额外消耗（运动+走路）约${round(t.burn)}千卡，运动${round(t.exMin)}分钟（力量${round(t.strengthMin)}分钟），步数${t.steps ? round(t.steps) : '未记录'}`;
   }
 
   function longTermBrief() {
@@ -617,7 +630,7 @@ ${bodyLines}
     const g = targets();
     return `【每日目标】
 - 蛋白质 ${g.protein} 克（${settings.proteinPerKg} 克/公斤体重），尽量三餐平均，每餐 25–30 克优质蛋白（鸡蛋、牛奶、酸奶、豆腐豆浆、鱼虾、瘦肉、鸡肉）
-- 热量摄入约 ${g.kcal} 千卡（不用刻意节食，吃太少会掉肌肉）；活动消耗（运动 + 走路）建议约 ${g.burn} 千卡
+- 热量摄入约 ${g.kcal} 千卡（不用刻意节食，吃太少会掉肌肉）；静态消耗（基础代谢，躺着不动一天也会烧掉的）约 ${g.rest} 千卡；额外消耗（运动 + 走路）建议约 ${g.burn} 千卡。说到消耗时把静态和额外分开讲，别混在一起
 - 每天运动 ${g.exercise} 分钟以上；每周力量训练 ${g.strength} 次（如坐站起立、靠墙静蹲、提踵、弹力带、扶椅子抬腿、靠墙俯卧撑）；每天步数 ${g.steps} 步`;
   }
 
