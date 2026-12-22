@@ -30,7 +30,7 @@
   // 只留在本机、永远不上传的
   const DEFAULT_SECRETS = { apiKey: '', ghToken: '', ghRepo: '' };
   const MAX_MSGS = 3000;
-  const WEB_VERSION = '1.3.10';   // 网页版本号（由 tools/bump-version.mjs 维护）
+  const WEB_VERSION = '1.3.11';   // 网页版本号（由 tools/bump-version.mjs 维护）
   const KEEP_MONTHS = 3;         // 普通话题：最后一次对话后保留 3 个月
 
   const load = (k, d) => {
@@ -174,7 +174,6 @@
     return {
       rest: bmr,
       protein: Math.round(w * (num(settings.proteinPerKg) || 1.2)),
-      kcal: Math.round((bmr * 1.4) / 50) * 50,
       exercise: num(settings.exerciseGoal) || 30,
       steps: num(settings.stepGoal) || 6000,
       strength: num(settings.strengthGoal) || 3,
@@ -242,7 +241,7 @@
     </div>`;
   }
 
-  // 热量小圆环：外圈绿 = 摄入 / 推荐摄入，内圈蓝 = 额外消耗（运动 + 走路）/ 推荐量，中间是还可以吃多少
+  // 热量小圆环：外圈绿 = 摄入 / 总消耗，内圈蓝 = 额外消耗（运动 + 走路）/ 建议量，中间是总消耗 = 基础 + 额外
   function kcalRing(t, g) {
     const arc = (r, value, goal, cls) => {
       const C = 2 * Math.PI * r;
@@ -250,11 +249,10 @@
       return `<circle cx="60" cy="60" r="${r}" class="kr-bg ${cls}"/>
         <circle cx="60" cy="60" r="${r}" class="kr-fg ${cls}" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct)}"/>`;
     };
-    // 推荐摄入（基础代谢 × 1.4）已经包含了日常活动，所以只有超过推荐量的那部分运动才多给一点
-    const left = round(g.kcal + Math.max(0, t.burn - g.burn) - t.kcal);
+    const total = round(g.rest) + round(t.burn);
     return `<div class="kr">
-      <svg viewBox="0 0 120 120">${arc(53, t.kcal, g.kcal, 'in')}${arc(40, t.burn, g.burn, 'out')}</svg>
-      <div class="kr-in"><small>${left >= 0 ? '还可吃' : '多吃了'}</small><b>${Math.abs(left)}</b></div>
+      <svg viewBox="0 0 120 120">${arc(53, t.kcal, total, 'in')}${arc(40, t.burn, g.burn, 'out')}</svg>
+      <div class="kr-in"><small>总消耗</small><b>${total}</b></div>
     </div>`;
   }
 
@@ -272,7 +270,7 @@
       <div class="sm-right">
         <div class="sm-top"><span>${now.getMonth() + 1}月${now.getDate()}日 周${WEEK[now.getDay()]}</span><span>💪 力量 ${strengthDaysIn(dateKey(), 7)}/${g.strength}</span></div>
         <div class="kc-line">
-          ${kcalCell('in', '摄入(千卡)', t.kcal, `/${round(g.kcal)}`)}
+          ${kcalCell('in', '摄入', t.kcal, '千卡')}
           ${kcalCell('rest', '基础消耗', g.rest, '/天')}
           ${kcalCell('out', needBurn > 0 ? `额外 还差${needBurn}` : '额外 已达标', t.burn, `/${round(g.burn)}`)}
         </div>
@@ -536,7 +534,7 @@
   // =====================================================================
   function dayBrief(key) {
     const t = totals(peekDay(key));
-    return `蛋白质${round(t.protein)}克，摄入热量${round(t.kcal)}千卡，额外消耗（运动+走路）约${round(t.burn)}千卡，运动${round(t.exMin)}分钟（力量${round(t.strengthMin)}分钟），步数${t.steps ? round(t.steps) : '未记录'}`;
+    return `蛋白质${round(t.protein)}克，摄入热量${round(t.kcal)}千卡，额外消耗（运动+走路）约${round(t.burn)}千卡，总消耗（基础+额外）约${round(targets().rest) + round(t.burn)}千卡，运动${round(t.exMin)}分钟（力量${round(t.strengthMin)}分钟），步数${t.steps ? round(t.steps) : '未记录'}`;
   }
 
   function longTermBrief() {
@@ -631,7 +629,7 @@ ${bodyLines}
     const g = targets();
     return `【每日目标】
 - 蛋白质 ${g.protein} 克（${settings.proteinPerKg} 克/公斤体重），尽量三餐平均，每餐 25–30 克优质蛋白（鸡蛋、牛奶、酸奶、豆腐豆浆、鱼虾、瘦肉、鸡肉）
-- 热量摄入约 ${g.kcal} 千卡（不用刻意节食，吃太少会掉肌肉）；基础消耗（基础代谢，躺着不动一天也会烧掉的）约 ${g.rest} 千卡；额外消耗（运动 + 走路）建议约 ${g.burn} 千卡。说到消耗时把基础和额外分开讲，别混在一起，并说清今天额外还差多少
+- 热量：不设固定的摄入目标，别给用户报“每天该吃多少千卡”。当天总消耗 = 基础消耗 + 额外消耗，拿当天摄入和它比着说；不用刻意节食，一天快结束时摄入还明显低于总消耗，就提醒多吃点，吃太少会掉肌肉。基础消耗（基础代谢，躺着不动一天也会烧掉的）约 ${g.rest} 千卡；额外消耗（运动 + 走路）建议约 ${g.burn} 千卡。说到消耗时把基础和额外分开讲，别混在一起，并说清今天额外还差多少
 - 每天运动 ${g.exercise} 分钟以上；每周力量训练 ${g.strength} 次（如坐站起立、靠墙静蹲、提踵、弹力带、扶椅子抬腿、靠墙俯卧撑）；每天步数 ${g.steps} 步`;
   }
 
@@ -1202,7 +1200,7 @@ ${notesRules()}`;
       ${tile('平均运动', `${round(avg((t) => t.exMin))}<small>分钟</small>`, `目标 ${g.exercise} 分钟/天`)}
       ${tile('力量训练', `${r1(sDays / weeks)}<small>次/周</small>`, `目标 ${g.strength} 次/周 · 共 ${sDays} 天`)}
       ${tile('平均步数', avgSteps ? `${round(avgSteps)}<small>步</small>` : '-', `目标 ${g.steps} 步`)}
-      ${tile('平均热量', `${round(avg((t) => t.kcal))}<small>千卡</small>`, `参考 ${g.kcal} 千卡`)}
+      ${tile('平均摄入', `${round(avg((t) => t.kcal))}<small>千卡</small>`, `平均消耗 ${round(g.rest + avg((t) => t.burn))} 千卡`)}
     </div>`;
 
     // ---- 蛋白质柱状图 ----

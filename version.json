@@ -1,6 +1,6 @@
 {
-  "web": "1.3.10",
+  "web": "1.3.11",
   "apk": 4,
   "apkUrl": "https://github.com/ReDocTing/health-helper/releases/latest/download/dafeiyu-health.apk",
-  "notes": "消耗分成基础和额外两项，直接显示额外还差多少"
+  "notes": "去掉推荐摄入，总消耗 = 基础 + 自己填的额外运动"
 }
