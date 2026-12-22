@@ -390,7 +390,7 @@ body.typing .summary { display: none; }
 .kr-bg, .kr-fg { fill: none; stroke-width: 10; }
 .kr-fg { stroke-linecap: round; }
 .kr-bg.in { stroke: #e2f3ea; }
-.kr-bg.out { stroke: #e6ebff; }
+.kr-bg.out { stroke: #b9c4e8; }
 .kr-fg.in { stroke: var(--green); }
 .kr-fg.out { stroke: var(--accent); }
 .kr-in { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; }

@@ -30,7 +30,7 @@
   // 只留在本机、永远不上传的
   const DEFAULT_SECRETS = { apiKey: '', ghToken: '', ghRepo: '' };
   const MAX_MSGS = 3000;
-  const WEB_VERSION = '1.3.11';   // 网页版本号（由 tools/bump-version.mjs 维护）
+  const WEB_VERSION = '1.3.12';   // 网页版本号（由 tools/bump-version.mjs 维护）
   const KEEP_MONTHS = 3;         // 普通话题：最后一次对话后保留 3 个月
 
   const load = (k, d) => {
@@ -177,8 +177,6 @@
       exercise: num(settings.exerciseGoal) || 30,
       steps: num(settings.stepGoal) || 6000,
       strength: num(settings.strengthGoal) || 3,
-      // 推荐活动消耗：走够目标步数 + 做够目标运动分钟（中等强度约 4 MET）大概要消耗的热量
-      burn: Math.round((num(settings.stepGoal || 6000) * w * 0.0005 + (num(settings.exerciseGoal) || 30) * 4 * 3.5 * w / 200) / 10) * 10,
     };
   }
 
@@ -241,7 +239,7 @@
     </div>`;
   }
 
-  // 热量小圆环：外圈绿 = 摄入 / 总消耗，内圈蓝 = 额外消耗（运动 + 走路）/ 建议量，中间是总消耗 = 基础 + 额外
+  // 热量小圆环：外圈绿 = 摄入 / 总消耗，内圈 = 总消耗的构成（浅蓝基础、深蓝额外），中间是总消耗 = 基础 + 额外
   function kcalRing(t, g) {
     const arc = (r, value, goal, cls) => {
       const C = 2 * Math.PI * r;
@@ -251,12 +249,12 @@
     };
     const total = round(g.rest) + round(t.burn);
     return `<div class="kr">
-      <svg viewBox="0 0 120 120">${arc(53, t.kcal, total, 'in')}${arc(40, t.burn, g.burn, 'out')}</svg>
+      <svg viewBox="0 0 120 120">${arc(53, t.kcal, total, 'in')}${arc(40, t.burn, total, 'out')}</svg>
       <div class="kr-in"><small>总消耗</small><b>${total}</b></div>
     </div>`;
   }
 
-  // 热量三格：摄入（用户自己发的饮食）/ 基础消耗（躺着不动一天也会烧掉的）/ 额外消耗（运动 + 走路，直接写还差多少）
+  // 热量三格：摄入（用户自己发的饮食）/ 基础消耗（躺着不动一天也会烧掉的）/ 额外消耗（用户自己发的运动 + 走路）
   const kcalCell = (cls, label, value, tail) =>
     `<div class="kc ${cls}"><small><i></i>${label}</small><div><b>${round(value)}</b><small>${tail}</small></div></div>`;
 
@@ -264,7 +262,6 @@
     const now = new Date();
     const t = totals(peekDay(dateKey()));
     const g = targets();
-    const needBurn = Math.max(0, round(g.burn) - round(t.burn)); // 今天还要靠运动、走路消耗多少
     $('#summary').innerHTML = `
       ${kcalRing(t, g)}
       <div class="sm-right">
@@ -272,7 +269,7 @@
         <div class="kc-line">
           ${kcalCell('in', '摄入', t.kcal, '千卡')}
           ${kcalCell('rest', '基础消耗', g.rest, '/天')}
-          ${kcalCell('out', needBurn > 0 ? `额外 还差${needBurn}` : '额外 已达标', t.burn, `/${round(g.burn)}`)}
+          ${kcalCell('out', '额外消耗', t.burn, '千卡')}
         </div>
         <div class="meters">
           ${meter('蛋白质(克)', t.protein, g.protein)}
@@ -629,7 +626,7 @@ ${bodyLines}
     const g = targets();
     return `【每日目标】
 - 蛋白质 ${g.protein} 克（${settings.proteinPerKg} 克/公斤体重），尽量三餐平均，每餐 25–30 克优质蛋白（鸡蛋、牛奶、酸奶、豆腐豆浆、鱼虾、瘦肉、鸡肉）
-- 热量：不设固定的摄入目标，别给用户报“每天该吃多少千卡”。当天总消耗 = 基础消耗 + 额外消耗，拿当天摄入和它比着说；不用刻意节食，一天快结束时摄入还明显低于总消耗，就提醒多吃点，吃太少会掉肌肉。基础消耗（基础代谢，躺着不动一天也会烧掉的）约 ${g.rest} 千卡；额外消耗（运动 + 走路）建议约 ${g.burn} 千卡。说到消耗时把基础和额外分开讲，别混在一起，并说清今天额外还差多少
+- 热量：不设固定的摄入目标，别给用户报“每天该吃多少千卡”。当天总消耗 = 基础消耗 + 额外消耗，拿当天摄入和它比着说；不用刻意节食，一天快结束时摄入还明显低于总消耗，就提醒多吃点，吃太少会掉肌肉。基础消耗（基础代谢，躺着不动一天也会烧掉的）约 ${g.rest} 千卡；额外消耗（运动 + 走路）按用户自己发的来算，不设千卡目标，别说“额外还差多少千卡”。说到消耗时把基础和额外分开讲，别混在一起；运动够不够看下面的分钟数、力量次数和步数
 - 每天运动 ${g.exercise} 分钟以上；每周力量训练 ${g.strength} 次（如坐站起立、靠墙静蹲、提踵、弹力带、扶椅子抬腿、靠墙俯卧撑）；每天步数 ${g.steps} 步`;
   }
 
