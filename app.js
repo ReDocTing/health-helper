@@ -30,7 +30,7 @@
   // 只留在本机、永远不上传的
   const DEFAULT_SECRETS = { apiKey: '', ghToken: '', ghRepo: '' };
   const MAX_MSGS = 3000;
-  const WEB_VERSION = '1.3.13';   // 网页版本号（由 tools/bump-version.mjs 维护）
+  const WEB_VERSION = '1.3.14';   // 网页版本号（由 tools/bump-version.mjs 维护）
   const KEEP_MONTHS = 3;         // 普通话题：最后一次对话后保留 3 个月
 
   const load = (k, d) => {
@@ -278,6 +278,14 @@
   // =====================================================================
   // 聊天区
   // =====================================================================
+  const mdText = (k) => `${parseKey(k).getMonth() + 1}月${parseKey(k).getDate()}日`;
+  // 当天合计：由程序按日期从记录里算，不靠 AI 做加法（AI 会把前几天的累计数也加进来）
+  function daySum(key) {
+    const t = totals(peekDay(key));
+    return { date: key, kcal: round(t.kcal), protein: round(t.protein), goal: round(targets().protein), rest: round(targets().rest), burn: round(t.burn) };
+  }
+  const daySumText = (x) => `📊 ${mdText(x.date)}合计（只算这一天）\n吃了 ${x.kcal} 千卡 · 蛋白质 ${x.protein}/${x.goal} 克\n消耗 ${x.rest + x.burn}（基础 ${x.rest} + 额外 ${x.burn}）`;
+
   function logSummaryText(logged) {
     if (!logged) return '';
     const parts = [];
@@ -440,6 +448,7 @@
         ${m.text ? `<div class="bubble">${esc(m.text)}</div>` : ''}
         ${role === 'bot' && m.sticker ? stickerImg(m.sticker) : ''}
         ${logged ? `<div class="logged">${esc(logged)}</div>` : ''}
+        ${m.sum ? `<div class="logged">${esc(daySumText(m.sum))}</div>` : ''}
         ${m.error && m.retryText != null ? `<button class="retry-btn" data-retry="${esc(m.id)}">🔄 重新发送${m.retryImgCount && !retryImgs.has(m.id) ? '（图片要重新选）' : ''}</button>` : ''}
         <div class="msg-meta"><span>${esc(m.time || '')}</span></div>
       </div>
@@ -593,13 +602,13 @@ ${targetsText()}
 
 ${notesText()}
 
-【今天已记录】合计：${dayBrief(dateKey())}，蛋白质还差 ${Math.max(0, g.protein - round(t.protein))} 克
+【今天已记录】（${dateKey()}，每天从 0 开始，只算今天的）合计：${dayBrief(dateKey())}，蛋白质还差 ${Math.max(0, g.protein - round(t.protein))} 克
 饮食：
 ${foodLines}
 运动：
 ${exLines}
 
-【最近7天】
+【最近7天】（都是已经过去的日子，不算进今天）
 ${recent.join('\n') || '  （还没有）'}
 近7天做过力量训练的天数（含今天）：${strengthDaysIn(dateKey(), 7)}
 
@@ -643,13 +652,16 @@ ${bodyLines}
      力量动作记组数 sets 和每组次数 reps（没说分组就 sets=1，reps=总次数），时长没说就按动作估算（如深蹲、坐站起立每10次约1分钟）。
      跑步/快走/骑车等记 minutes，说了距离就记 distance（公里）。
      name 用常见的标准名称，同一个动作每次叫同一个名字，优先沿用【以前用过的运动名称】里的名称。
-   - 说的是“昨天”等非今天的事，也照记，把 date 填成那天，并在回复里提一句记在哪天。
+   - 按消息的发送时间判断日期：每天从 0 点重新算。没说是哪天的，就是发消息当天的，date 填 null；说的是“昨天”等非今天的事，也照记，把 date 填成那天，并在回复里提一句记在哪天。
+   - 用户列出一串吃的（哪怕后面跟着“能量”“算一下”“多少热量”），就是当天吃了的，要记进 foods；只有明说是打算吃、问能不能吃的才不记。今天已经记过的同样东西、用户只是让重新算，就不要再记一遍。
 2. 用户说之前记错了、要改，把要删的记录 id 放进 remove_ids（今天和最近7天的记录都带着 id），再按正确的重新记（不是今天的，date 填那天）。步数记错了直接在 steps 填正确的数，date 填那天。
 3. 回复（reply 字段）：
    - 用大肥鱼的口吻，亲切、口语化、多鼓励；${addressRule()}。
    - 平时简短：150 字左右，分 2–4 小段，用换行分开。用户发来很长的内容、问复杂的问题、或者要求详细算一算/讲清楚时，可以写长一些，分段、用“1. 2. 3.”编号把事情说完整。不要用 markdown 符号（不要 *、#、-、表格）。
-   - 用户要求“算一下总量”“接着算”时，按【今天已记录】和对话里说过的内容认真算，列出每样的蛋白质和热量，最后给合计。
-   - 记录类消息：先肯定做得好的地方；再说今天进度（蛋白质还差多少克、运动/步数够不够、这周力量训练做了几次）；最后给 1 条具体、马上能做的建议（例如“晚饭加一个鸡蛋和一杯牛奶，大概能补 14 克蛋白质”，或“看电视时做 2 组坐站起立，每组 10 次”）。
+   - 当天的累计数（今天一共吃了多少千卡、多少蛋白质、消耗多少、还差多少）不要自己加、也不要写数字：程序会按日期算好，自动显示在回复下面，用户能看到。用户要求过“每次报累计”，也由它完成。你只说这次每样东西大概多少，进度用“够了”“还差一些”这样的话说。
+   - 用户问总量、总能量、让你算一下时，show_total 填 true，回复里说一句“合计在下面”。
+   - 对话历史里的“今天”指那条消息当天。前几天吃的、练的和当时的累计数，都不能算进今天。
+   - 记录类消息：先肯定做得好的地方；再说今天进度（蛋白质够不够、运动/步数够不够、这周力量训练做了几次，不写累计数字）；最后给 1 条具体、马上能做的建议（例如“晚饭加一个鸡蛋和一杯牛奶，大概能补 14 克蛋白质”，或“看电视时做 2 组坐站起立，每组 10 次”）。
    - 收到身体数据时，和之前比较肌肉量/体重的变化，肌肉稳住或增加要大力表扬；下降了要温和地说明原因和办法。
    - 健康问题（如血压、睡眠、膝盖疼、某种食物能不能吃）：用大白话讲清楚，给能做到的建议；拿不准或可能严重的，建议去医院看。数组留空。
    - 和健康无关的闲聊也可以回答，回答完可以提一句“这类问题也可以在侧栏里开个新对话问大肥鱼哦”。
@@ -659,6 +671,7 @@ ${bodyLines}
 {
   "reply": "大肥鱼的回复",
   "date": null,
+  "show_total": false,
   "foods": [{"name": "水煮蛋", "amount": "2个", "meal": "早餐|午餐|晚餐|加餐", "kcal": 144, "protein": 12.6}],
   "exercises": [{"name": "深蹲", "type": "力量|有氧|平衡拉伸|其他", "sets": 3, "reps": 10, "minutes": 5, "distance": null, "kcal": 25}, {"name": "快走", "type": "有氧", "sets": null, "reps": null, "minutes": 20, "distance": 1.5, "kcal": 70}],
   "steps": null,
@@ -669,6 +682,7 @@ ${bodyLines}
   "sticker": "rice"
 }
 date：这条消息里的饮食/运动/步数/身体数据是哪天的（"YYYY-MM-DD"），就是今天的填 null；用户说“昨天”“前天”或截图上是别的日期时填那天（一条消息只说一天的事，几天的事请分开问清楚）。
+show_total：用户想知道某天的总量/合计时填 true（问的不是今天，date 填那天），其他时候 false。
 sticker 是表情 key 或 null；steps 是那天的总步数（按用户说的或截图上的为准，用户纠正步数时填正确的数）（数字，没有就 null）；body 没有就 null，有就是 {"weight": 56.5, "bodyFat": 27.0, "muscle": 38.4, "skeletalMuscle": 28.0, "skeletalMuscleRate": null, "fatMass": 15.3, "proteinMass": 8.6, "water": 29.8, "boneMass": 2.8, "visceralFat": 8, "bmr": 1165, "bmi": 22.9}，不知道的字段填 null。`;
   }
 
@@ -739,14 +753,22 @@ date 是这些记录属于哪天（今天填 null，昨天等填 "YYYY-MM-DD"）
   const systemPrompt = (ch) => `${ch === 'daily' ? dailyPrompt() : healthPrompt()}
 
 ${notesRules()}`;
-  const contextText = (ch) => (ch === 'daily' ? `${profileText()}\n\n${notesText()}\n\n【今天到目前】${dayBrief(dateKey())}` : healthContext());
+  const contextText = (ch) => (ch === 'daily' ? `${profileText()}\n\n${notesText()}\n\n【今天到目前】（${dateKey()}，只算今天的）${dayBrief(dateKey())}` : healthContext());
 
   // 对话历史：像正常聊天一样把前面的对话都带上（从最近往前，按字数预算，最多约 6 万字）
   const HISTORY_CHARS = 60000;
   const OLD_EMPTY_REPLY = '我刚才走神了，没听清，您再说一遍好吗？';
   function historyMessages(convId, excludeId) {
     const list = msgs.filter((m) => !m.error && m.conv === convId && m.id !== excludeId && m.text !== OLD_EMPTY_REPLY);
-    const items = list.map(histItem);
+    let prevDate = '';
+    const items = list.map((m) => {
+      const item = histItem(m);
+      if (convId === HEALTH_CONV && m.role === 'user' && m.date && m.date !== prevDate) {
+        prevDate = m.date;
+        item.content = `【${m.date} 新的一天，饮食和消耗从 0 重新算，前面的都是以前的】\n${item.content}`;
+      }
+      return item;
+    });
     // 从最近往前，算出最多能带到哪一条；再把起点按 40 条一档往后取整。
     // 这样起点不会每发一条就挪一下，前面的内容几十轮都不变，DeepSeek 的缓存能一直命中（便宜、快）
     let used = 0;
@@ -763,6 +785,16 @@ ${notesRules()}`;
     return out;
   }
 
+  // 把一段话拆成句子
+  const sentences = (text) => String(text || '').match(/[^。！？\n]*[。！？\n]*/g).filter(Boolean);
+  // 报累计数的句子，比如“今天累计蛋白质约106克”“热量1192千卡，离1600还差400”
+  const TOTAL_RE = /累计|一共|总共|合计|总量|总热量|总能量|总计|总数|到现在|到目前|到这会儿|加起来|还差|今天[^，。]{0,14}(热量|蛋白)|热量[^，。]{0,8}\d{3,}|消耗[^，。]{0,8}\d|现在[^，。]{0,6}\d|(今天|动了)[^，。]{0,8}\d+\s*分钟|算进来/;
+  const NUM_RE = /\d+(\.\d+)?\s*(多|来|左右)?\s*(千卡|大卡|克|分钟)|千[^，。]{0,6}千卡/;
+  function dropOldTotals(text) {
+    const kept = sentences(text).filter((x) => !(TOTAL_RE.test(x) && NUM_RE.test(x))).join('').trim();
+    return kept || '记好啦。';
+  }
+
   function histItem(m) {
       let item;
       if (m.role === 'user') {
@@ -773,8 +805,9 @@ ${notesRules()}`;
         // 和要求的输出格式保持同样的字段，免得聊久了模型学着漏填 foods / exercises
         const lg = m.logged || {};
         item = { role: 'assistant', content: JSON.stringify({
-          reply: m.text,
+          reply: m.conv === HEALTH_CONV ? dropOldTotals(m.text) : m.text,
           date: lg.date || null,
+          ...(m.conv === HEALTH_CONV ? { show_total: !!m.sum } : {}),
           foods: (lg.foods || []).map((f) => ({ name: f.name, amount: f.amount, meal: f.meal, kcal: f.kcal, protein: f.protein })),
           exercises: (lg.exercises || []).map((e) => ({ name: e.name, type: e.type, sets: e.sets || null, reps: e.reps || null, minutes: e.minutes || null, distance: e.distance || null, kcal: e.kcal })),
           steps: lg.steps || null,
@@ -793,7 +826,7 @@ ${notesRules()}`;
   // =====================================================================
   async function callDeepSeek(userText, images, ch, excludeId, convId) {
     const said = userText || (images.length ? (ch === 'daily' ? '请帮我看看这张图片。' : '请看图片，帮我记录。') : '');
-    const text = `【当前资料和记录（系统自动附上，供参考）】\n${contextText(ch)}\n\n【用户这条消息】\n${said}`;
+    const text = `【当前资料和记录（系统自动附上，供参考）】\n${contextText(ch)}\n\n【用户这条消息】（发送时间 ${dateKey()} ${timeStr()}，没说是哪天的就是今天的）\n${said}`;
     const content = images.length
       ? [{ type: 'text', text }, ...images.map((u) => ({ type: 'image_url', image_url: { url: u } }))]
       : text;
@@ -886,15 +919,27 @@ ${notesRules()}`;
 
   function tombstone(id) { deleted[id] = Date.now(); }
 
-  function applyResult(r) {
+  // 用户的话里有没有提到别的日子
+  const OTHER_DAY_RE = /昨|前天|前几天|前两天|上周|上星期|上个?月|那天|周[一二三四五六日天]|星期[一二三四五六日天]|\d+\s*[月号日]|\d{4}-\d/;
+  // sentKey：用户发这条消息的日期；hasImg：带了截图（截图上可能是别的日期）
+  function applyResult(r, sentKey, said, hasImg) {
     // 记在哪天：AI 说是“昨天”等就记到那天（只接受 60 天内、不晚于今天的日期）
-    let key = dateKey();
+    let key = sentKey;
     const d0 = String(r.date || '');
-    if (/^\d{4}-\d{2}-\d{2}$/.test(d0) && d0 <= key && d0 >= shiftDate(key, -60)) key = d0;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(d0) && d0 < key && d0 >= shiftDate(key, -60)) {
+      // 用户没提别的日子、也不是接着改刚才那天的记录，就还是算发消息当天，防止 AI 填错日期
+      const last = [...msgs].reverse().find((m) => m.role === 'bot' && !m.error && m.date === sentKey && (m.logged || m.sum));
+      const lastDay = last && ((last.logged && last.logged.date) || (last.sum && last.sum.date));
+      const rmIds = Array.isArray(r.remove_ids) ? r.remove_ids.map(String) : [];
+      const old = peekDay(d0);
+      const fixing = [...old.foods, ...old.exercises].some((x) => rmIds.includes(String(x.id)));
+      if (hasImg || OTHER_DAY_RE.test(said) || lastDay === d0 || fixing) key = d0;
+    }
+    r.day = key;
     const day = getDay(key);
     const now = new Date();
     const logged = {};
-    if (key !== dateKey()) logged.date = key;
+    if (key !== sentKey) logged.date = key;
 
     const rm = Array.isArray(r.remove_ids) ? r.remove_ids.map(String) : [];
     if (rm.length) {
@@ -973,6 +1018,27 @@ ${notesRules()}`;
     return Object.keys(logged).length ? logged : null;
   }
 
+  // 用户在问总量
+  const ASK_TOTAL_RE = /总量|总能量|总热量|总共|一共|合计|累计|总的|算一?算|算一下|重新算|多少(能量|热量|千卡|大卡|卡路里)|(能量|热量|蛋白质?)[^，。]{0,6}多少|(能量|热量|具体多少)[\s？?。]*$|算进[来去]|昨天的都/;
+  // AI 还是自己报了当天累计、而且和程序算的对不上，就把那句拿掉，以下面显示的合计为准
+  function fixTotals(text, r, sum) {
+    const add = (list, k) => (Array.isArray(list) ? list : []).reduce((a, x) => a + num(x && x[k]), 0);
+    const day = peekDay(sum.date);
+    const okK = [sum.kcal, sum.burn, sum.rest, sum.rest + sum.burn, Math.abs(sum.rest + sum.burn - sum.kcal), add(r.foods, 'kcal'), add(r.exercises, 'kcal'),
+      ...day.foods.map((f) => num(f.kcal)), ...day.exercises.map((e) => num(e.kcal))];
+    const okP = [sum.protein, sum.goal, Math.abs(sum.goal - sum.protein), add(r.foods, 'protein'), ...day.foods.map((f) => num(f.protein))];
+    const near = (v, list, min) => list.some((x) => Math.abs(x - v) <= Math.max(min, x * 0.04));
+    const bad = (x) => {
+      if (!/今天|当天|累计|总共|总量|总热量|总能量|到现在|到目前/.test(x) || /明天|昨天|前天|平均|每天|每顿/.test(x)) return false;
+      const ks = [...x.matchAll(/(\d+(?:\.\d+)?)\s*(?:多|来)?\s*(?:千卡|大卡)/g)].map((m) => +m[1]);
+      const ps = [...x.matchAll(/蛋白质?[^\d，。]{0,8}(\d+(?:\.\d+)?)\s*(?:多|来)?\s*克/g)].map((m) => +m[1]);
+      if (/[一二两三四五六七八九]千[^，。\d]{0,6}(千卡|大卡)/.test(x)) return true; // 用汉字写的累计数没法核对，直接以程序算的为准
+      return ks.some((v) => v >= 300 && !near(v, okK, 15)) || ps.some((v) => !near(v, okP, 2));
+    };
+    const kept = sentences(text).filter((x) => !bad(x)).join('').trim();
+    return kept || '大肥鱼算好啦，合计在下面。';
+  }
+
   // =====================================================================
   // 发送消息
   // =====================================================================
@@ -998,6 +1064,7 @@ ${notesRules()}`;
 
     busy = true;
     const ch = channel;
+    const sentKey = dateKey(); // 记在哪天以发送的时候为准，回复晚到、过了零点也不会错
     $('#sendBtn').disabled = true;
     const userId = uid();
     const conv = ensureConv(text, imgs.length);
@@ -1016,10 +1083,13 @@ ${notesRules()}`;
 
     try {
       const r = await callDeepSeek(text, imgs.map((x) => x.full), ch, userId, conv);
-      const logged = applyResult(r);
+      const logged = applyResult(r, sentKey, text, imgs.length > 0);
+      const recorded = logged && (logged.foods || logged.exercises || logged.steps || logged.removed);
+      const sum = recorded || (ch === 'health' && (r.show_total === true || ASK_TOTAL_RE.test(text))) ? daySum(r.day) : null;
+      const reply = String(r.reply || '好嘞，大肥鱼记下啦。');
       hopId = uid();
       const sticker = STICKERS[r.sticker] ? r.sticker : null;
-      pushMsg({ id: hopId, ch, conv, role: 'bot', text: String(r.reply || '好嘞，大肥鱼记下啦。'), time: timeStr(), logged, sticker });
+      pushMsg({ id: hopId, ch, conv, role: 'bot', text: sum && ch === 'health' ? fixTotals(reply, r, sum) : reply, time: timeStr(), logged, sticker, ...(sum ? { sum } : {}) });
       changed();
       renderSummary();
       if (view === 'daily' && meta.activeConv.daily === conv) { const c = convs.find((x) => x.id === conv); if (c) $('#viewTitle').textContent = c.title; }
@@ -1685,7 +1755,21 @@ ${notesRules()}`;
       if (manual) { btn.disabled = true; btn.textContent = '正在检查…'; }
       const v = await fetchVersion();
       if (v.web && v.web !== WEB_VERSION) {
-        if (!manual) { btn.textContent = '有新版本，点我更新'; btn.classList.add('has-update'); showBanner('web', v); return; }
+        if (!manual) {
+          // 没在打字、没在等回复时直接换到新版（不然用户不点就一直用旧的）；同一个新版只自动试一次，免得反复刷新
+          let tried = '';
+          try { tried = sessionStorage.getItem('hz_auto_up') || ''; } catch { /* 不支持就算了 */ }
+          const idle = !busy && !pending.length && !$('#textInput').value.trim() && !document.querySelector('dialog[open]') && !$('#drawer').classList.contains('open');
+          if (idle && tried !== v.web) {
+            try { sessionStorage.setItem('hz_auto_up', v.web); } catch { /* 同上 */ }
+            if (sessionStorage.getItem('hz_auto_up') === v.web) {
+              persistAll();
+              location.replace(location.pathname + '?u=' + Date.now());
+              return;
+            }
+          }
+          btn.textContent = '有新版本，点我更新'; btn.classList.add('has-update'); showBanner('web', v); return;
+        }
         updateTip('正在更新到 ' + v.web + '…');
         persistAll();
         location.replace(location.pathname + '?u=' + Date.now());
@@ -1859,9 +1943,10 @@ ${notesRules()}`;
   });
 
   // 回到页面时拉一下云端；过了零点刷新今日进度
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { renderSummary(); scheduleSync(300); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { renderSummary(); scheduleSync(300); if (started) setTimeout(() => checkUpdate(false), 1500); } });
   window.addEventListener('online', () => scheduleSync(300));
   setInterval(() => { renderSummary(); scheduleSync(0); }, 5 * 60 * 1000);
+  setInterval(() => { if (started && !document.hidden) checkUpdate(false); }, 30 * 60 * 1000);
 
   $('#logoutBtn').addEventListener('click', async () => {
     if (await uiConfirm('退出登录？（记录不会删除）', '退出')) window.HZ_AUTH.logout();
